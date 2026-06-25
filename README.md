@@ -34,10 +34,10 @@ Install plugins from any URL with a single command. Plugins are pure JavaScript 
 
 **Built-in plugins:**
 
-| Plugin | Description |
-|--------|-------------|
-| `calx` | Math expression calculator (supports `+ - * / % **`, `sin`, `cos`, `sqrt`, etc.) |
-| `ck` | Device/IP/browser fingerprint detector |
+| Plugin | Description | Install URL |
+|--------|-------------|-------------|
+| `calx` | Math expression calculator (supports `+ - * / % **`, `sin`, `cos`, `sqrt`, etc.) | `https://codeberg.org/tsh-dev/plugins/raw/branch/main/calx.js` |
+| `ck` | Device/IP/browser fingerprint detector | `https://codeberg.org/tsh-dev/plugins/raw/branch/main/ck.js` |
 
 ### Privacy First
 
@@ -97,12 +97,19 @@ echo "hello" | tee log.txt
 vim file.txt            # Vim editor
 nano file.txt           # Nano editor
 
-# Plugins
+# Plugins (built-in)
 plugin install /plugins/calx.js
 calx 2+3*4              # Output: 14
 
-plugin install https://codeberg.org/tsh-dev/test/raw/branch/main/calx.js
+plugin install /plugins/ck.js
+ck                      # Show all device info
+
+# Install from Codeberg plugin registry
+plugin install https://codeberg.org/tsh-dev/plugins/raw/branch/main/calx.js
 calx sqrt(144)          # Output: 12
+
+plugin install https://codeberg.org/tsh-dev/plugins/raw/branch/main/ck.js
+ck fp                   # Show browser fingerprint
 
 # Scripts
 tsh script.tsh          # Run TSH script
@@ -169,10 +176,10 @@ return '\x1b[32mYou said: ' + arg + '\x1b[0m\r\n'
 ```bash
 plugin install /plugins/myplugin.js
 # or from any URL
-plugin install https://github.com/user/repo/raw/main/myplugin.js
+plugin install https://codeberg.org/tsh-dev/plugins/raw/branch/main/myplugin.js
 ```
 
-See the [Plugin API Reference](https://github.com/tsh-dev/tsh/tree/main/tsh-docs/plugins/api.md) for full documentation.
+See the [Plugin API Reference](https://docs.tsh.qzz.io/plugins/api.html) for full documentation.
 
 ---
 
@@ -247,14 +254,14 @@ The Node.js server only serves static files and a `/proxy` endpoint for CORS. Al
 
 ## Documentation
 
-Full documentation is available in the [tsh-docs](https://github.com/tsh-dev/tsh/tree/main/tsh-docs) directory, covering:
+Full documentation is available at [docs.tsh.qzz.io](https://docs.tsh.qzz.io/), covering:
 
-- [Quick Start](https://github.com/tsh-dev/tsh/tree/main/tsh-docs/guide/quick-start.md)
-- [Command Reference](https://github.com/tsh-dev/tsh/tree/main/tsh-docs/guide/commands.md)
-- [Text Editors](https://github.com/tsh-dev/tsh/tree/main/tsh-docs/guide/editors.md)
-- [Local Terminal Bridge](https://github.com/tsh-dev/tsh/tree/main/tsh-docs/guide/local-bridge.md)
-- [TSH Script Language](https://github.com/tsh-dev/tsh/tree/main/tsh-docs/guide/tsh-script.md)
-- [Plugin Development](https://github.com/tsh-dev/tsh/tree/main/tsh-docs/plugins/api.md)
+- [Quick Start](https://docs.tsh.qzz.io/guide/quick-start.html)
+- [Command Reference](https://docs.tsh.qzz.io/guide/commands.html)
+- [Text Editors](https://docs.tsh.qzz.io/guide/editors.html)
+- [Local Terminal Bridge](https://docs.tsh.qzz.io/guide/local-bridge.html)
+- [TSH Script Language](https://docs.tsh.qzz.io/guide/tsh-script.html)
+- [Plugin Development](https://docs.tsh.qzz.io/plugins/api.html)
 
 ## License
 

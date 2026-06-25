@@ -34,10 +34,10 @@ Vim 和 Nano 编辑器直接在终端内运行。用熟悉的快捷键编辑文�
 
 **内置插件:**
 
-| 插件 | 说明 |
-|------|------|
-| `calx` | 数学表达式计算器（支持 `+ - * / % **`、`sin`、`cos`、`sqrt` 等） |
-| `ck` | 设备/IP/浏览器指纹检测器 |
+| 插件 | 说明 | 安装地址 |
+|------|------|----------|
+| `calx` | 数学表达式计算器（支持 `+ - * / % **`、`sin`、`cos`、`sqrt` 等） | `https://codeberg.org/tsh-dev/plugins/raw/branch/main/calx.js` |
+| `ck` | 设备/IP/浏览器指纹检测器 | `https://codeberg.org/tsh-dev/plugins/raw/branch/main/ck.js` |
 
 ### 隐私优先
 
@@ -97,12 +97,19 @@ echo "hello" | tee log.txt
 vim file.txt            # Vim 编辑器
 nano file.txt           # Nano 编辑器
 
-# 插件
+# 插件（内置）
 plugin install /plugins/calx.js
 calx 2+3*4              # 输出: 14
 
-plugin install https://codeberg.org/tsh-dev/test/raw/branch/main/calx.js
+plugin install /plugins/ck.js
+ck                      # 显示所有设备信息
+
+# 从 Codeberg 插件仓库安装
+plugin install https://codeberg.org/tsh-dev/plugins/raw/branch/main/calx.js
 calx sqrt(144)          # 输出: 12
+
+plugin install https://codeberg.org/tsh-dev/plugins/raw/branch/main/ck.js
+ck fp                   # 显示浏览器指纹
 
 # 脚本
 tsh script.tsh          # 运行 TSH 脚本
@@ -169,10 +176,10 @@ return '\x1b[32m你说: ' + arg + '\x1b[0m\r\n'
 ```bash
 plugin install /plugins/myplugin.js
 # 或从任意 URL 安装
-plugin install https://github.com/user/repo/raw/main/myplugin.js
+plugin install https://codeberg.org/tsh-dev/plugins/raw/branch/main/myplugin.js
 ```
 
-完整 API 文档请参考 [插件 API 参考](https://github.com/tsh-dev/tsh/tree/main/tsh-docs/plugins/api.md)。
+完整 API 文档请参考 [插件 API 参考](https://docs.tsh.qzz.io/plugins/api.html)。
 
 ---
 
@@ -247,14 +254,14 @@ Node.js 服务器仅提供静态文件服务和 `/proxy` CORS 代理端点。所
 
 ## 文档
 
-完整文档位于 [tsh-docs](https://github.com/tsh-dev/tsh/tree/main/tsh-docs) 目录，包括：
+完整文档位于 [docs.tsh.qzz.io](https://docs.tsh.qzz.io/)，包括：
 
-- [快速上手](https://github.com/tsh-dev/tsh/tree/main/tsh-docs/guide/quick-start.md)
-- [命令参考](https://github.com/tsh-dev/tsh/tree/main/tsh-docs/guide/commands.md)
-- [文本编辑器](https://github.com/tsh-dev/tsh/tree/main/tsh-docs/guide/editors.md)
-- [本地终端桥接](https://github.com/tsh-dev/tsh/tree/main/tsh-docs/guide/local-bridge.md)
-- [TSH 脚本语言](https://github.com/tsh-dev/tsh/tree/main/tsh-docs/guide/tsh-script.md)
-- [插件开发](https://github.com/tsh-dev/tsh/tree/main/tsh-docs/plugins/api.md)
+- [快速上手](https://docs.tsh.qzz.io/guide/quick-start.html)
+- [命令参考](https://docs.tsh.qzz.io/guide/commands.html)
+- [文本编辑器](https://docs.tsh.qzz.io/guide/editors.html)
+- [本地终端桥接](https://docs.tsh.qzz.io/guide/local-bridge.html)
+- [TSH 脚本语言](https://docs.tsh.qzz.io/guide/tsh-script.html)
+- [插件开发](https://docs.tsh.qzz.io/plugins/api.html)
 
 ## 开源许可
 
