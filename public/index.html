@@ -1,0 +1,3258 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>TSH -- Tiny Shell (Cloudflare Edition)</title>
+<script src="xterm.min.js"></script>
+<script src="xterm-addon-fit.min.js"></script>
+<script src="fm.js"></script>
+<script src="tsh-script.js"></script>
+<link rel="stylesheet" href="xterm.min.css">
+<style>
+  /* =========================================================
+     TSH -- Theme System (github-dark)
+     Refined per minimalist-ui + design-taste-frontend-v1
+     ========================================================= */
+  :root {
+    --bg: #0d1117;
+    --bg-2: #161b22;
+    --bg-3: #1f2a44;
+    --fg: #e6edf3;
+    --muted: #8b949e;
+    --green: #3fb950;
+    --red: #f85149;
+    --yellow: #d29922;
+    --blue: #58a6ff;
+    --cyan: #39c5cf;
+    --magenta: #bc8cff;
+    --orange: #f0883e;
+    --gray: #484f58;
+    --purple: #a371f7;
+    --accent-soft: rgba(88,166,255,.12);
+    --blue-border: rgba(88,166,255,.25);
+    --ui-font: 'Geist', 'Satoshi', 'SF Pro Display', -apple-system, BlinkMacSystemFont, sans-serif;
+    --mono: 'Cascadia Code', 'Fira Code', 'JetBrains Mono', 'Menlo', 'Consolas', monospace;
+    --border-subtle: rgba(255,255,255,.06);
+    --border-light: rgba(255,255,255,.08);
+  }
+
+  *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+  html, body {
+    height: 100%;
+    overflow: hidden;
+    background: radial-gradient(1200px 700px at 50% 0%, var(--bg-3) 0%, var(--bg) 55%);
+    font-family: var(--ui-font);
+    color: var(--fg);
+    font-size: 14px;
+    line-height: 1.55;
+  }
+
+  .terminal-container {
+    max-width: 1120px;
+    margin: 28px auto 0;
+    background: var(--bg-2);
+    border-radius: 12px;
+    box-shadow: 0 30px 80px rgba(0,0,0,.4), 0 0 0 1px rgba(255,255,255,.05);
+    overflow: hidden;
+    border: 1px solid var(--border-light);
+    display: flex;
+    flex-direction: column;
+    height: calc(100vh - 56px);
+  }
+
+  /* ── Header (macOS-style chrome) ── */
+  .terminal-header {
+    background: linear-gradient(180deg, var(--bg-3), var(--bg-2));
+    padding: 10px 16px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    border-bottom: 1px solid var(--border-subtle);
+    flex-shrink: 0;
+  }
+  .traffic-lights { display: flex; gap: 6px; flex-shrink: 0; }
+  .tl {
+    display: inline-block; width: 12px; height: 12px; border-radius: 50%;
+    box-shadow: inset 0 0 0 1px rgba(0,0,0,.35);
+    transition: opacity .2s ease;
+  }
+  .tl.red    { background: var(--red); opacity: .9; }
+  .tl.yellow { background: var(--yellow); opacity: .9; }
+  .tl.green  { background: var(--green); opacity: .9; }
+  .tl:hover { opacity: 1; }
+
+  .terminal-title {
+    flex: 1;
+    text-align: center;
+    font-size: 12.5px;
+    color: var(--muted);
+    letter-spacing: .5px;
+    display: flex; align-items: center; justify-content: center; gap: 8px;
+  }
+  .title-icon { color: var(--green); font-size: 14px; }
+  .title-text { color: var(--fg); font-weight: 600; }
+  .title-extra { display: none; }
+  .title-extra::before { content: "\2014 "; }
+
+  .header-right {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-shrink: 0;
+  }
+
+  .mount-status {
+    font-size: 11px;
+    color: var(--muted);
+    max-width: 180px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .btn-mount {
+    background: var(--accent-soft);
+    color: var(--cyan);
+    border: 1px solid var(--blue-border);
+    padding: 5px 12px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 12px;
+    font-family: var(--ui-font);
+    font-weight: 500;
+    transition: all .2s cubic-bezier(0.16, 1, 0.3, 1);
+    white-space: nowrap;
+    letter-spacing: .3px;
+  }
+  .btn-mount:hover {
+    background: rgba(88,166,255,.18);
+    border-color: rgba(88,166,255,.4);
+  }
+  .btn-mount:active { transform: scale(0.98); }
+
+  .btn-local {
+    padding: 6px 14px;
+    border: 1px solid var(--green);
+    border-radius: 6px;
+    background: rgba(34, 197, 94, 0.1);
+    color: var(--green);
+    font-size: 12px;
+    cursor: pointer;
+    transition: all 0.2s;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .btn-local:hover { background: rgba(34, 197, 94, 0.2); box-shadow: 0 0 8px rgba(34,197,94,0.15); }
+  .btn-local.connected { border-color: var(--green); background: rgba(34,197,94,0.2); }
+  .btn-local.connecting { border-color: var(--yellow); background: rgba(234,179,8,0.1); color: var(--yellow); animation: pulse 1s infinite; }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.5} }
+
+  /* ── Modal overlay ── */
+  .modal-overlay {
+    display: none;
+    position: fixed; top: 0; left: 0; right: 0; bottom: 0;
+    background: rgba(0,0,0,0.6);
+    z-index: 1000;
+    align-items: center; justify-content: center;
+  }
+  .modal-overlay.active { display: flex; }
+
+  .modal-box {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 28px;
+    max-width: 560px;
+    width: 90%;
+    box-shadow: 0 20px 60px rgba(0,0,0,0.5);
+  }
+  .modal-box h3 { color: var(--fg); font-size: 16px; margin: 0 0 8px; font-weight: 600; }
+  .modal-box p { color: var(--muted); font-size: 13px; margin: 0 0 16px; line-height: 1.5; }
+
+  .modal-cmd-box {
+    background: #0d1117;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    display: flex; align-items: center; gap: 10px;
+    margin-bottom: 12px;
+    position: relative;
+  }
+  .modal-cmd-box code {
+    font-family: 'Cascadia Code', 'Fira Code', monospace;
+    font-size: 12px;
+    color: var(--green);
+    word-break: break-all;
+    flex: 1;
+    line-height: 1.4;
+  }
+  .modal-cmd-box .copy-btn {
+    padding: 5px 12px;
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    background: var(--bg);
+    color: var(--fg);
+    font-size: 11px;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: all 0.15s;
+  }
+  .modal-cmd-box .copy-btn:hover { border-color: var(--cyan); color: var(--cyan); }
+  .modal-cmd-box .copy-btn.copied { border-color: var(--green); color: var(--green); }
+
+  .modal-os-tabs { display: flex; gap: 6px; margin-bottom: 12px; }
+  .modal-os-tab {
+    padding: 5px 14px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: transparent;
+    color: var(--muted);
+    font-size: 12px;
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+  .modal-os-tab.active { border-color: var(--cyan); color: var(--cyan); background: var(--accent-soft); }
+  .modal-os-tab:hover { border-color: var(--fg); }
+
+  .modal-status {
+    font-size: 12px;
+    padding: 8px 12px;
+    border-radius: 6px;
+    margin-bottom: 14px;
+    text-align: center;
+  }
+  .modal-status.waiting { background: rgba(234,179,8,0.1); color: var(--yellow); border: 1px solid rgba(234,179,8,0.2); }
+  .modal-status.success { background: rgba(34,197,94,0.1); color: var(--green); border: 1px solid rgba(34,197,94,0.2); }
+  .modal-status.error { background: rgba(239,68,68,0.1); color: var(--red); border: 1px solid rgba(239,68,68,0.2); }
+
+  .modal-actions { display: flex; gap: 8px; justify-content: flex-end; }
+  .modal-actions button {
+    padding: 8px 20px;
+    border-radius: 6px;
+    font-size: 13px;
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+  .modal-btn-close { border: 1px solid var(--border); background: transparent; color: var(--muted); }
+  .modal-btn-close:hover { border-color: var(--fg); color: var(--fg); }
+  .modal-btn-disconnect { border: 1px solid var(--red); background: rgba(239,68,68,0.1); color: var(--red); }
+  .modal-btn-disconnect:hover { background: rgba(239,68,68,0.2); }
+
+  .mini-badge {
+    font-size: 10px;
+    padding: 3px 8px;
+    border-radius: 999px;
+    background: var(--accent-soft);
+    color: var(--cyan);
+    border: 1px solid var(--blue-border);
+    letter-spacing: 1.5px;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  /* ── Terminal body ── */
+  #terminal-container {
+    flex: 1;
+    min-height: 0;
+    padding: 2px 4px;
+    background: var(--bg);
+  }
+  #terminal-container .xterm {
+    width: 100%;
+    height: 100%;
+  }
+  .xterm-viewport::-webkit-scrollbar { width: 8px; }
+  .xterm-viewport::-webkit-scrollbar-thumb {
+    background: var(--gray);
+    border-radius: 8px;
+  }
+
+  /* ── Footer ── */
+  .terminal-footer {
+    background: var(--bg-2);
+    padding: 6px 16px;
+    font-size: 11px;
+    color: var(--muted);
+    display: flex;
+    gap: 16px;
+    flex-shrink: 0;
+    border-top: 1px solid var(--border-subtle);
+    font-family: var(--ui-font);
+  }
+  .terminal-footer span.footer-cmd {
+    color: var(--muted);
+    letter-spacing: .3px;
+  }
+
+  /* ── Responsive ── */
+  @media (max-width: 800px) {
+    .terminal-container { margin: 0; border-radius: 0; height: 100vh; }
+    .title-extra { display: none; }
+    .terminal-title { font-size: 11px; }
+  }
+</style>
+</head>
+<body>
+<div class="terminal-container">
+  <!-- Header -->
+  <div class="terminal-header">
+    <div class="traffic-lights">
+      <span class="tl red"></span>
+      <span class="tl yellow"></span>
+      <span class="tl green"></span>
+    </div>
+    <div class="terminal-title">
+      <span class="title-icon">&#x2B22;</span>
+      <span class="title-text">tsh -- Tiny Shell v0.2</span>
+      <span class="title-extra">Cloudflare / File System Access API</span>
+    </div>
+    <div class="header-right">
+      <span class="mount-status" id="mount-status"></span>
+      <button class="btn-mount" id="btn-mount">Mount Folder</button>
+      <button class="btn-local" id="btn-local" title="Connect to local terminal">Connect Local</button>
+      <span class="mini-badge">TRAE-CREATED</span>
+    </div>
+  </div>
+
+  <!-- Terminal -->
+  <div id="terminal-container"></div>
+
+  <!-- Connect Local Modal -->
+  <div class="modal-overlay" id="modal-local">
+    <div class="modal-box">
+      <h3>Connect Local Terminal</h3>
+      <p>Copy the command below and paste it into your local terminal (PowerShell on Windows, Terminal on macOS/Linux). No installation required.</p>
+
+      <div class="modal-os-tabs">
+        <button class="modal-os-tab active" data-os="win">Windows</button>
+        <button class="modal-os-tab" data-os="unix">macOS / Linux</button>
+      </div>
+
+      <div class="modal-cmd-box">
+        <code id="modal-cmd">powershell -c "$env:TSH_T='...';$env:TSH_P=8765;irm https://look.tsh.qzz.io/relay.ps1|iex"</code>
+        <button class="copy-btn" id="modal-copy-btn">Copy</button>
+      </div>
+
+      <div class="modal-status waiting" id="modal-status">
+        Waiting for connection... (paste the command first)
+      </div>
+
+      <div class="modal-actions">
+        <button class="modal-btn-disconnect" id="modal-disconnect" style="display:none">Disconnect</button>
+        <button class="modal-btn-close" id="modal-close">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Footer -->
+  <div class="terminal-footer">
+    <span>TSH v0.2 -- Tiny Shell</span>
+    <span>|</span>
+    <span class="footer-cmd">help | ls | cd | z | cat | mkdir | rm | cp | mv | fm | tree | ...</span>
+  </div>
+</div>
+
+<script>
+(function() {
+  'use strict';
+
+  if (typeof Terminal === 'undefined' || typeof FitAddon === 'undefined') {
+    document.getElementById('terminal-container').innerHTML =
+      '<div style="padding:20px;color:var(--red);font-family:var(--mono)">' +
+      '<h3>Error: xterm.js not loaded</h3></div>';
+    return;
+  }
+
+  /* ── 主题系统 ── */
+  var THEMES = {
+    'github-dark': {
+      css: { bg:'#0d1117', bg2:'#161b22', bg3:'#1f2a44', fg:'#e6edf3', muted:'#8b949e', green:'#3fb950', red:'#f85149', yellow:'#d29922', blue:'#58a6ff', cyan:'#39c5cf', magenta:'#bc8cff', orange:'#f0883e', gray:'#484f58', purple:'#a371f7' },
+      xterm: { background:'#0d1117', foreground:'#e6edf3', cursor:'#3fb950', black:'#0d1117', red:'#f85149', green:'#3fb950', yellow:'#d29922', blue:'#58a6ff', magenta:'#bc8cff', cyan:'#39c5cf', white:'#e6edf3', brightBlack:'#484f58', brightRed:'#ff6b81', brightGreen:'#56d364', brightYellow:'#e3b341', brightBlue:'#79c0ff', brightMagenta:'#d2a8ff', brightCyan:'#56d4dd', brightWhite:'#ffffff' }
+    },
+    'dracula': {
+      css: { bg:'#282a36', bg2:'#21222c', bg3:'#353747', fg:'#f8f8f2', muted:'#6272a4', green:'#50fa7b', red:'#ff5555', yellow:'#f1fa8c', blue:'#6272a4', cyan:'#8be9fd', magenta:'#bd93f9', orange:'#ffb86c', gray:'#44475a', purple:'#bd93f9' },
+      xterm: { background:'#282a36', foreground:'#f8f8f2', cursor:'#f8f8f2', black:'#21222c', red:'#ff5555', green:'#50fa7b', yellow:'#f1fa8c', blue:'#bd93f9', magenta:'#ff79c6', cyan:'#8be9fd', white:'#f8f8f2', brightBlack:'#6272a4', brightRed:'#ff6e6e', brightGreen:'#69ff94', brightYellow:'#ffffa5', brightBlue:'#d6acff', brightMagenta:'#ff92df', brightCyan:'#a4ffff', brightWhite:'#ffffff' }
+    },
+    'solarized-dark': {
+      css: { bg:'#002b36', bg2:'#073642', bg3:'#0b4050', fg:'#eee8d5', muted:'#586e75', green:'#859900', red:'#dc322f', yellow:'#b58900', blue:'#268bd2', cyan:'#2aa198', magenta:'#d33682', orange:'#cb4b16', gray:'#586e75', purple:'#6c71c4' },
+      xterm: { background:'#002b36', foreground:'#839496', cursor:'#839496', black:'#073642', red:'#dc322f', green:'#859900', yellow:'#b58900', blue:'#268bd2', magenta:'#d33682', cyan:'#2aa198', white:'#eee8d5', brightBlack:'#002b36', brightRed:'#cb4b16', brightGreen:'#586e75', brightYellow:'#657b83', brightBlue:'#839496', brightMagenta:'#6c71c4', brightCyan:'#93a1a1', brightWhite:'#fdf6e3' }
+    },
+    'gruvbox': {
+      css: { bg:'#282828', bg2:'#1d2021', bg3:'#38342d', fg:'#ebdbb2', muted:'#928374', green:'#98971a', red:'#cc241d', yellow:'#d79921', blue:'#458588', cyan:'#689d6a', magenta:'#b16286', orange:'#d65d0e', gray:'#928374', purple:'#b16286' },
+      xterm: { background:'#282828', foreground:'#ebdbb2', cursor:'#ebdbb2', black:'#282828', red:'#cc241d', green:'#98971a', yellow:'#d79921', blue:'#458588', magenta:'#b16286', cyan:'#689d6a', white:'#a89984', brightBlack:'#928374', brightRed:'#fb4934', brightGreen:'#b8bb26', brightYellow:'#fabd2f', brightBlue:'#83a598', brightMagenta:'#d3869b', brightCyan:'#8ec07c', brightWhite:'#ebdbb2' }
+    },
+    'nord': {
+      css: { bg:'#2e3440', bg2:'#3b4252', bg3:'#434c5e', fg:'#eceff4', muted:'#616e88', green:'#a3be8c', red:'#bf616a', yellow:'#ebcb8b', blue:'#81a1c1', cyan:'#88c0d0', magenta:'#b48ead', orange:'#d08770', gray:'#4c566a', purple:'#5e81ac' },
+      xterm: { background:'#2e3440', foreground:'#d8dee9', cursor:'#d8dee9', black:'#3b4252', red:'#bf616a', green:'#a3be8c', yellow:'#ebcb8b', blue:'#81a1c1', magenta:'#b48ead', cyan:'#88c0d0', white:'#e5e9f0', brightBlack:'#4c566a', brightRed:'#bf616a', brightGreen:'#a3be8c', brightYellow:'#ebcb8b', brightBlue:'#81a1c1', brightMagenta:'#b48ead', brightCyan:'#8fbcbb', brightWhite:'#eceff4' }
+    },
+    'light': {
+      css: { bg:'#ffffff', bg2:'#fafafa', bg3:'#eaeef2', fg:'#24292f', muted:'#6e7781', green:'#1a7f37', red:'#cf222e', yellow:'#9a6700', blue:'#0969da', cyan:'#1b7c83', magenta:'#8250df', orange:'#bc4c00', gray:'#d0d7de', purple:'#8250df' },
+      xterm: { background:'#ffffff', foreground:'#24292f', cursor:'#0969da', black:'#ffffff', red:'#cf222e', green:'#1a7f37', yellow:'#9a6700', blue:'#0969da', magenta:'#8250df', cyan:'#1b7c83', white:'#24292f', brightBlack:'#6e7781', brightRed:'#a40e26', brightGreen:'#116329', brightYellow:'#6e4e00', brightBlue:'#0550ae', brightMagenta:'#6639ba', brightCyan:'#0f6b6e', brightWhite:'#1f2328' }
+    },
+    'matrix': {
+      css: { bg:'#000000', bg2:'#001a0a', bg3:'#002211', fg:'#00ff66', muted:'#006837', green:'#00ff66', red:'#ff6b6b', yellow:'#b6ff00', blue:'#00c8ff', cyan:'#00ffcc', magenta:'#66ff99', orange:'#99ff99', gray:'#003311', purple:'#66ffcc' },
+      xterm: { background:'#000000', foreground:'#00ff66', cursor:'#00ff66', black:'#000000', red:'#ff6b6b', green:'#00ff66', yellow:'#b6ff00', blue:'#00c8ff', magenta:'#66ff99', cyan:'#00ffcc', white:'#ccffcc', brightBlack:'#003311', brightRed:'#ff9999', brightGreen:'#33ff88', brightYellow:'#ccff33', brightBlue:'#33ddff', brightMagenta:'#99ffbb', brightCyan:'#33ffdd', brightWhite:'#ffffff' }
+    },
+    'tsh': {
+      css: { bg:'#0a0f1e', bg2:'#0f1530', bg3:'#1a2040', fg:'#e6edf3', muted:'#7d8590', green:'#50ffb0', red:'#ff6b9d', yellow:'#ffd866', blue:'#6fb3ff', cyan:'#78dce8', magenta:'#ab9df2', orange:'#ff9f43', gray:'#3a4060', purple:'#c39bf8' },
+      xterm: { background:'#0a0f1e', foreground:'#e6edf3', cursor:'#50ffb0', black:'#0a0f1e', red:'#ff6b9d', green:'#50ffb0', yellow:'#ffd866', blue:'#6fb3ff', magenta:'#ab9df2', cyan:'#78dce8', white:'#e6edf3', brightBlack:'#3a4060', brightRed:'#ff8fb5', brightGreen:'#7fffc8', brightYellow:'#ffe088', brightBlue:'#95c8ff', brightMagenta:'#c4b8f7', brightCyan:'#9be5ee', brightWhite:'#ffffff' }
+    }
+  };
+
+  var currentTheme = 'github-dark';
+  try { currentTheme = localStorage.getItem('tsh_theme') || 'github-dark'; } catch(e) {}
+
+  function applyTheme(name) {
+    var t = THEMES[name];
+    if (!t) return false;
+    currentTheme = name;
+    try { localStorage.setItem('tsh_theme', name); } catch(e) {}
+    var root = document.documentElement.style;
+    for (var k in t.css) { root.setProperty('--' + k.replace(/([A-Z])/g, '-$1').toLowerCase(), t.css[k]); }
+    term.options.theme = t.xterm;
+    return true;
+  }
+
+  var term = new Terminal({
+    cursorBlink: true,
+    fontSize: 14,
+    fontFamily: '"Cascadia Code", "Fira Code", "JetBrains Mono", "Menlo", "Consolas", monospace',
+    theme: THEMES[currentTheme] ? THEMES[currentTheme].xterm : THEMES['github-dark'].xterm,
+    allowTransparency: true,
+    disableStdin: false
+  });
+
+  var fitAddon = new FitAddon.FitAddon();
+  term.loadAddon(fitAddon);
+
+  var container = document.getElementById('terminal-container');
+  term.open(container);
+  applyTheme(currentTheme);
+  fitAddon.fit();
+  var resizeTimer = null;
+  window.addEventListener('resize', function() {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(function() {
+      try { fitAddon.fit(); } catch(e) {}
+      if (fmActive && FM.alive) FM._render();
+    }, 150);
+  });
+
+  /* ── 文件系统状态 ── */
+  var dirHandle = null;
+  var cwd = '/';
+  var prevCwd = '/';
+  var fsCache = new Map();
+  var fmActive = false;
+  var editorActive = false;
+  var editorInputFn = null;
+  var fmResolve = null;
+  var aliases = {};
+  var envVars = {};
+  try { aliases = JSON.parse(localStorage.getItem('tsh_aliases') || '{}'); } catch(e) {}
+  try { envVars = JSON.parse(localStorage.getItem('tsh_env') || '{}'); } catch(e) {}
+
+  var zDb = [];
+  try { zDb = JSON.parse(localStorage.getItem('tsh_z_db') || '[]'); } catch(e) {}
+
+  function zRecord(path) {
+    if (!path || path === '/') return;
+    var now = Date.now();
+    var found = false;
+    for (var i = 0; i < zDb.length; i++) {
+      if (zDb[i].path === path) { zDb[i].weight++; zDb[i].lastVisit = now; found = true; break; }
+    }
+    if (!found) zDb.push({path: path, weight: 1, lastVisit: now});
+    /* Decay old entries */
+    for (var i = 0; i < zDb.length; i++) {
+      if (now - zDb[i].lastVisit > 30 * 86400000) zDb[i].weight = Math.max(0, zDb[i].weight - 1);
+    }
+    zDb = zDb.filter(function(e) { return e.weight > 0; });
+    zDb.sort(function(a, b) { return b.weight - a.weight; });
+    try { localStorage.setItem('tsh_z_db', JSON.stringify(zDb)); } catch(e) {}
+  }
+
+  /* ── Bridge for fm.js ── */
+  window._tsh = {
+    get term() { return term; },
+    get dirHandle() { return dirHandle; },
+    get cwd() { return cwd; },
+    get fsCache() { return fsCache; },
+    get fmActive() { return fmActive; },
+    set fmActive(v) { fmActive = v; },
+    get fmResolve() { return fmResolve; },
+    set fmResolve(v) { fmResolve = v; },
+    writePrompt: writePrompt,
+    resolvePath: resolvePath,
+    resolveLocalPath: resolveLocalPath,
+    readFile: readFile,
+    copyFile: copyFile,
+    removeEntry: removeEntry,
+    openVim: openVim,
+    openNano: openNano,
+    zRecord: zRecord,
+    execScriptCmd: execScriptCmd,
+    execCommand: execCommand
+  };
+
+  function expandAlias(line) {
+    var words = line.match(/(?:[^\s"]+|"[^"]*")+/g) || [];
+    if (words.length === 0) return line;
+    var cmd = words[0];
+    while (aliases[cmd]) {
+      var expansion = aliases[cmd];
+      var rest = words.slice(1).join(' ');
+      line = expansion + (rest ? ' ' + rest : '');
+      words = line.match(/(?:[^\s"]+|"[^"]*")+/g) || [];
+      if (words.length === 0) break;
+      var newCmd = words[0];
+      if (newCmd === cmd) break; // prevent infinite loop
+      cmd = newCmd;
+    }
+    return line;
+  }
+
+  function expandEnv(s) {
+    return s.replace(/\$(\w+)/g, function(_, name) {
+      return envVars[name] !== undefined ? envVars[name] : '';
+    });
+  }
+
+  function writePrompt() {
+    term.write('\r\n\x1b[32mdev\x1b[0m\x1b[90m@\x1b[0m\x1b[34mtsh\x1b[0m\x1b[90m \x1b[0m\x1b[33m' + cwd + '\x1b[0m\x1b[35m \u25B8 \x1b[0m');
+  }
+
+  function refreshLine() {
+    var prompt = '\x1b[32mdev\x1b[0m\x1b[90m@\x1b[0m\x1b[34mtsh\x1b[0m\x1b[90m \x1b[0m\x1b[33m' + cwd + '\x1b[0m\x1b[35m \u25B8 \x1b[0m';
+    term.write('\x1b[2K\r' + prompt + inputBuf);
+    if (cursorPos < inputBuf.length) {
+      var back = inputBuf.length - cursorPos;
+      term.write('\x1b[' + back + 'D');
+    }
+  }
+
+  /* ── 欢迎信息 ── */
+  term.writeln('\x1b[32m');
+  term.writeln(' \u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2557\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2557 \u2588\u2588\u2557  \u2588\u2588\u2557');
+  term.writeln(' \u2592\u2592\u2588\u2588\u2550\u2550\u2550\u2550\u255D\u2588\u2588\u2554\u2550\u2550\u2550\u2550\u255D\u2588\u2588\u2551  \u2588\u2588\u2551');
+  term.writeln('    \u2588\u2588\u2551   \u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2557\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2551');
+  term.writeln('    \u2588\u2588\u2551   \u255A\u2550\u2550\u2550\u2550\u2588\u2588\u2551\u2588\u2588\u2554\u2550\u2550\u2588\u2588\u2551');
+  term.writeln('    \u2588\u2588\u2551   \u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2551\u2588\u2588\u2551  \u2588\u2588\u2551');
+  term.writeln('    \u255A\u2550\u255D   \u255A\u2550\u2550\u2550\u2550\u2550\u2550\u255D\u255A\u2550\u255D  \u255A\u2550\u255D');
+  term.writeln('\x1b[0m');
+  term.writeln(' \x1b[90mTiny Shell -- 300KB single-file cross-platform terminal shell\x1b[0m');
+  term.writeln(' \x1b[90m(c) 2026 TRAE AI \u521b\u9020\u529b\u5927\u8d5b Demo\x1b[0m');
+  term.writeln(' \x1b[90mTags: \x1b[36mC99  Zero Deps  ISC License  Fish Style  File System Access API\x1b[0m');
+  term.writeln('');
+  term.writeln(' \x1b[32m\u25CF\x1b[0m Type \x1b[36mhelp\x1b[0m to see available commands. Try \x1b[36mls\x1b[0m, \x1b[36mtree\x1b[0m, \x1b[36mneofetch\x1b[0m.');
+  term.writeln(' \x1b[32m\u25CF\x1b[0m Type \x1b[36mtheme\x1b[0m to switch themes. Available: github-dark, dracula, solarized-dark, nord, matrix, light, tsh');
+  term.writeln(' \x1b[32m\u25CF\x1b[0m Type \x1b[36mfm\x1b[0m to launch the TUI file manager (3-panel, like Yazi).');
+  term.writeln('');
+  term.writeln(' \x1b[33m\u26A0\x1b[0m \x1b[1mClick \x1b[33m[Mount Folder]\x1b[0m\x1b[1m in the top bar to mount a local directory first!\x1b[0m');
+  writePrompt();
+
+  /* ── 挂载本地文件夹 ── */
+  function mountDir() {
+    if (!window.showDirectoryPicker) {
+      term.writeln(errorMsg('error', 'File System Access API not supported. Use Chrome or Edge.'));
+      writePrompt(); return;
+    }
+    window.showDirectoryPicker({ mode: 'readwrite' }).then(function(h) {
+      dirHandle = h; cwd = '/'; fsCache.clear();
+      document.getElementById('mount-status').textContent = '\u25CF ' + h.name;
+      term.writeln('\x1b[32m[mounted]\x1b[0m ' + h.name);
+      writePrompt();
+    }).catch(function(e) {
+      if (e.name !== 'AbortError') term.writeln(errorMsg('error', e.message));
+      writePrompt();
+    });
+  }
+  document.getElementById('btn-mount').addEventListener('click', mountDir);
+
+  /* ═══════════════════════════════════════════════════════════════════
+   *  Local Terminal Relay (WebSocket bridge to local shell)
+   * ═══════════════════════════════════════════════════════════════════ */
+  var relayPort = 0;
+  var relayToken = '';
+  var relayWs = null;
+  var relayActive = false;
+  var relayOs = 'win'; /* 'win' or 'unix' */
+
+  function genToken() {
+    var chars = 'abcdefghijklmnopqrstuvwxyz0123456789';
+    var t = '';
+    for (var i = 0; i < 32; i++) t += chars[Math.floor(Math.random() * chars.length)];
+    return t;
+  }
+  function genPort() { return 8765 + Math.floor(Math.random() * 124); }
+
+  function getRelayCmd(os) {
+    var base = 'https://look.tsh.qzz.io';
+    if (os === 'win') {
+      return 'powershell -NoProfile -c "`$env:TSH_T=\'' + relayToken + '\';`$env:TSH_P=' + relayPort + ';irm ' + base + '/relay.ps1|iex"';
+    }
+    return 'curl -s ' + base + '/relay.py | TSH_T=' + relayToken + ' TSH_P=' + relayPort + ' python3';
+  }
+
+  var btnLocal = document.getElementById('btn-local');
+  var modalLocal = document.getElementById('modal-local');
+  var modalCmd = document.getElementById('modal-cmd');
+  var modalStatus = document.getElementById('modal-status');
+  var modalCopyBtn = document.getElementById('modal-copy-btn');
+  var modalDisconnect = document.getElementById('modal-disconnect');
+  var modalClose = document.getElementById('modal-close');
+
+  function updateModalCmd() {
+    modalCmd.textContent = getRelayCmd(relayOs);
+  }
+
+  function setModalStatus(status, text) {
+    modalStatus.className = 'modal-status ' + status;
+    modalStatus.textContent = text;
+  }
+
+  /* OS tab switching */
+  modalLocal.querySelectorAll('.modal-os-tab').forEach(function(tab) {
+    tab.addEventListener('click', function() {
+      modalLocal.querySelectorAll('.modal-os-tab').forEach(function(t) { t.classList.remove('active'); });
+      tab.classList.add('active');
+      relayOs = tab.dataset.os;
+      updateModalCmd();
+    });
+  });
+
+  /* Copy button */
+  modalCopyBtn.addEventListener('click', function() {
+    navigator.clipboard.writeText(modalCmd.textContent).then(function() {
+      modalCopyBtn.textContent = 'Copied!';
+      modalCopyBtn.classList.add('copied');
+      setTimeout(function() { modalCopyBtn.textContent = 'Copy'; modalCopyBtn.classList.remove('copied'); }, 2000);
+    });
+  });
+
+  /* Open modal */
+  btnLocal.addEventListener('click', function() {
+    if (relayActive) {
+      /* Already connected - disconnect */
+      disconnectRelay();
+      return;
+    }
+    relayPort = genPort();
+    relayToken = genToken();
+    updateModalCmd();
+    setModalStatus('waiting', 'Waiting for connection... (paste the command first)');
+    modalDisconnect.style.display = 'none';
+    modalLocal.classList.add('active');
+    startRelayConnect();
+  });
+
+  /* Close modal */
+  modalClose.addEventListener('click', function() {
+    modalLocal.classList.remove('active');
+    if (!relayActive) {
+      if (relayRetryTimer) { clearInterval(relayRetryTimer); relayRetryTimer = null; }
+      if (relayWs) { try { relayWs.close(); } catch(e) {} relayWs = null; }
+    }
+  });
+
+  /* Disconnect */
+  modalDisconnect.addEventListener('click', function() {
+    disconnectRelay();
+    modalLocal.classList.remove('active');
+  });
+
+  var relayRetryTimer = null;
+  var relayAttempts = 0;
+
+  function startRelayConnect() {
+    if (relayWs) { try { relayWs.close(); } catch(e) {} }
+    if (relayRetryTimer) { clearInterval(relayRetryTimer); relayRetryTimer = null; }
+    relayAttempts = 0;
+    btnLocal.classList.add('connecting');
+    btnLocal.textContent = 'Connecting...';
+
+    var url = 'ws://127.0.0.1:' + relayPort + '/?token=' + relayToken;
+
+    function tryConnect() {
+      relayAttempts++;
+      if (relayActive) { /* already connected by a previous attempt */ return; }
+
+      setModalStatus('waiting', 'Waiting for connection... (attempt ' + relayAttempts + ', paste command in terminal)');
+
+      var ws;
+      try {
+        ws = new WebSocket(url);
+      } catch(e) {
+        /* connection refused - will retry */
+        return;
+      }
+
+      /* Store reference so timeout can check it */
+      var thisAttempt = ws;
+
+      ws.onopen = function() {
+        if (relayRetryTimer) { clearInterval(relayRetryTimer); relayRetryTimer = null; }
+        relayActive = true;
+        btnLocal.classList.remove('connecting');
+        btnLocal.classList.add('connected');
+        btnLocal.textContent = 'Connected';
+        setModalStatus('success', 'Connected! Terminal is now bridged to your local shell.');
+        modalDisconnect.style.display = 'inline-block';
+        relayWs = ws;
+      };
+
+      ws.onmessage = function(e) {
+        if (typeof e.data === 'string') {
+          term.write(e.data);
+        }
+      };
+
+      ws.onclose = function() {
+        if (!relayActive) {
+          /* Failed attempt, retry timer will handle next try */
+          return;
+        }
+        relayActive = false;
+        btnLocal.classList.remove('connected', 'connecting');
+        btnLocal.textContent = 'Connect Local';
+        relayWs = null;
+        if (modalLocal.classList.contains('active')) {
+          setModalStatus('waiting', 'Disconnected. Run the command again to reconnect.');
+          modalDisconnect.style.display = 'none';
+        }
+        term.write('\x1b[31m\r\n[Local terminal disconnected]\x1b[0m\r\n');
+        writePrompt();
+      };
+
+      ws.onerror = function() {
+        /* Will trigger onclose for failed attempts */
+      };
+    }
+
+    /* Try immediately, then every 2 seconds */
+    tryConnect();
+    relayRetryTimer = setInterval(tryConnect, 2000);
+
+    /* Overall timeout: 60 seconds */
+    setTimeout(function() {
+      if (!relayActive) {
+        if (relayRetryTimer) { clearInterval(relayRetryTimer); relayRetryTimer = null; }
+        if (relayWs) { try { relayWs.close(); } catch(e) {} relayWs = null; }
+        setModalStatus('error', 'Connection timed out (' + relayAttempts + ' attempts). Make sure you ran the command in your terminal.');
+        btnLocal.classList.remove('connecting');
+        btnLocal.textContent = 'Connect Local';
+        /* Generate new port for retry */
+        relayPort = genPort();
+        updateModalCmd();
+        setModalStatus('waiting', 'Timed out. New port ' + relayPort + ' -- copy and run the updated command.');
+      }
+    }, 60000);
+  }
+
+  function disconnectRelay() {
+    if (relayRetryTimer) { clearInterval(relayRetryTimer); relayRetryTimer = null; }
+    if (relayWs) {
+      try { relayWs.close(); } catch(e) {}
+      relayWs = null;
+    }
+    relayActive = false;
+    btnLocal.classList.remove('connected', 'connecting');
+    btnLocal.textContent = 'Connect Local';
+    modalDisconnect.style.display = 'none';
+    setModalStatus('waiting', 'Disconnected.');
+  }
+
+  /* ═══════════════════════════════════════════════════════════════════
+   *  Plugin System (zero-storage, URL-mapped, on-demand execution)
+   * ═══════════════════════════════════════════════════════════════════ */
+  var pluginMap = {};           /* cmdName -> url */
+  var pluginCache = {};        /* url -> {code, ts} */
+  var pluginCacheOrder = [];   /* LRU order for cache eviction */
+  var PLUGIN_CACHE_MAX = 5;
+  var PLUGIN_CACHE_TTL = 60000; /* 1 minute */
+
+  function loadPluginMap() {
+    try {
+      var saved = localStorage.getItem('tsh_plugins');
+      if (saved) pluginMap = JSON.parse(saved);
+    } catch(e) {}
+    /* Built-in demo plugins (only if not already installed) */
+    if (!pluginMap['calx']) pluginMap['calx'] = '/plugins/calx.js';
+    if (!pluginMap['ck']) pluginMap['ck'] = '/plugins/ck.js';
+  }
+  function savePluginMap() {
+    try { localStorage.setItem('tsh_plugins', JSON.stringify(pluginMap)); } catch(e) {}
+  }
+
+  function extractCmdName(url) {
+    /* Handle gist: prefix */
+    if (url.startsWith('gist:')) return url.substring(5);
+
+    /* Extract filename from URL path */
+    var parts = url.split('/');
+    var last = parts[parts.length - 1];
+    /* Remove query string and hash */
+    last = last.split('?')[0].split('#')[0];
+    /* Remove .js extension */
+    if (last.toLowerCase().endsWith('.js')) last = last.substring(0, last.length - 3);
+    return last || 'plugin';
+  }
+
+  async function fetchPluginCode(url) {
+    /* Resolve gist: URLs */
+    if (url.startsWith('gist:')) {
+      url = 'https://gist.githubusercontent.com/raw/' + url.substring(5);
+    }
+    /* Check cache */
+    var now = Date.now();
+    var cached = pluginCache[url];
+    if (cached && (now - cached.ts) < PLUGIN_CACHE_TTL) {
+      return cached.code;
+    }
+    /* Local path (served by worker) - fetch directly */
+    var fetchUrl = url;
+    if (url.startsWith('http://') || url.startsWith('https://')) {
+      /* External URL: route through /proxy to bypass CORS */
+      fetchUrl = '/proxy?url=' + encodeURIComponent(url);
+    }
+    var resp = await fetch(fetchUrl);
+    if (!resp.ok) throw new Error('Failed to fetch plugin: ' + resp.status);
+    var code = await resp.text();
+    /* Cache it */
+    if (pluginCacheOrder.length >= PLUGIN_CACHE_MAX) {
+      var evict = pluginCacheOrder.shift();
+      delete pluginCache[evict];
+    }
+    pluginCache[url] = { code: code, ts: now };
+    pluginCacheOrder.push(url);
+    return code;
+  }
+
+  async function execPlugin(cmd, args, stdin) {
+    var url = pluginMap[cmd];
+    if (!url) return null;
+    var code = await fetchPluginCode(url);
+    /* Execute plugin code in a sandboxed function.
+       Plugin format: function(args, stdin, host) { return 'output'; } */
+    var fn;
+    try {
+      fn = new Function('args', 'stdin', 'host', code);
+    } catch(e) {
+      return '\x1b[31mPlugin error: invalid code - ' + e.message + '\x1b[0m\r\n';
+    }
+    try {
+      var result = fn(args, stdin || '', window._tsh);
+      return result !== undefined ? result : '';
+    } catch(e) {
+      return '\x1b[31mPlugin error: ' + e.message + '\x1b[0m\r\n';
+    }
+  }
+
+  loadPluginMap();
+
+  /* ── 路径解析 ── */
+  function resolveLocalPath(p) {
+    if (!p) return cwd;
+    p = p.replace(/\\/g, '/');
+    if (p.startsWith('/')) return '/' + p.replace(/\/+/g, '/').replace(/^\/+/, '');
+    return cwd === '/' ? '/' + p : cwd + '/' + p;
+  }
+
+  async function resolvePath(path) {
+    if (!dirHandle) return null;
+    var parts = path.replace(/\\/g, '/').replace(/^\/+/, '').split('/').filter(function(x) { return x && x !== '.'; });
+    if (parts.length === 0) return dirHandle;
+    var cacheKey = '/' + parts.join('/');
+    if (fsCache.has(cacheKey)) return fsCache.get(cacheKey);
+    var current = dirHandle;
+    for (var i = 0; i < parts.length; i++) {
+      if (current.kind !== 'directory') return null;
+      var name = parts[i];
+      var isLast = (i === parts.length - 1);
+      try { current = await current.getDirectoryHandle(name); }
+      catch (_) {
+        if (isLast) {
+          try { current = await current.getFileHandle(name); }
+          catch (_) { return null; }
+        } else { return null; }
+      }
+    }
+    fsCache.set(cacheKey, current);
+    return current;
+  }
+
+  async function listDir(path) {
+    var h = await resolvePath(path);
+    if (!h || h.kind !== 'directory') return null;
+    var entries = [];
+    var iter = h.entries();
+    var next;
+    while (!(next = await iter.next()).done) entries.push({ name: next.value[0], kind: next.value[1].kind });
+    return entries;
+  }
+
+  function getFileColor(name, isDir) {
+    if (isDir) return '\x1b[1;34m';
+    var ext = name.lastIndexOf('.') >= 0 ? name.split('.').pop().toLowerCase() : '';
+    if (['sh','bat','py','js','ts','rb','pl','ps1','exe','com','cmd'].indexOf(ext) >= 0) return '\x1b[32m';
+    if (['png','jpg','jpeg','gif','svg','bmp','ico','webp'].indexOf(ext) >= 0) return '\x1b[35m';
+    if (['zip','tar','gz','bz2','xz','7z','rar','tgz'].indexOf(ext) >= 0) return '\x1b[31m';
+    if (['pdf','doc','docx','xls','xlsx','ppt','pptx'].indexOf(ext) >= 0) return '\x1b[31m';
+    if (['json','yaml','yml','toml','ini','cfg','conf'].indexOf(ext) >= 0) return '\x1b[90m';
+    if (['c','cpp','h','hpp','rs','go','java','html','css','xml'].indexOf(ext) >= 0) return '\x1b[36m';
+    return '';
+  }
+
+  function isExecutable(name) {
+    var ext = name.lastIndexOf('.') >= 0 ? name.split('.').pop().toLowerCase() : '';
+    return ['sh','bat','py','js','ts','rb','pl','ps1','exe','com','cmd'].indexOf(ext) >= 0;
+  }
+
+  function formatLs(entries, longMode) {
+    if (!entries) return '\x1b[31mls: cannot access directory\x1b[0m\r\n';
+    if (longMode) {
+      var out = '';
+      for (var i = 0; i < entries.length; i++) {
+        var e = entries[i], isDir = e.kind === 'directory';
+        var typePrefix, typeColor;
+        if (isDir) { typePrefix = 'd'; typeColor = '\x1b[34m'; }
+        else if (isExecutable(e.name)) { typePrefix = 'x'; typeColor = '\x1b[32m'; }
+        else { typePrefix = '-'; typeColor = ''; }
+        var nameColor = getFileColor(e.name, isDir);
+        out += typeColor + typePrefix + '\x1b[0m' + 'rwxr-xr-x 1 dev dev         0 Jan 01 00:00 '
+          + (nameColor || '') + e.name + (nameColor ? '\x1b[0m' : '') + '\r\n';
+      }
+      return out;
+    }
+    var out = '';
+    for (var i = 0; i < entries.length; i++) {
+      var e2 = entries[i];
+      var color = getFileColor(e2.name, e2.kind === 'directory');
+      if (color) out += color + e2.name + '\x1b[0m';
+      else out += e2.name;
+      out += '  ';
+      if ((i + 1) % 4 === 0) out += '\r\n';
+    }
+    if (entries.length % 4 !== 0 || entries.length === 0) out += '\r\n';
+    return out;
+  }
+
+  var MAX_FILE_SIZE = 50 * 1024 * 1024; /* 50MB limit */
+
+  async function readFile(path) {
+    path = resolveLocalPath(path);
+    var parentPath = path.replace(/\/[^/]+$/, '') || '/';
+    var name = path.split('/').filter(function(x) { return x; }).pop();
+    if (!name) return null;
+    var parent = await resolvePath(parentPath);
+    if (!parent || parent.kind !== 'directory') return null;
+    try {
+      var fh = await parent.getFileHandle(name);
+      var file = await fh.getFile();
+      if (file.size > MAX_FILE_SIZE) {
+        term.writeln('\x1b[31mFile too large: ' + path + ' (' + (file.size / 1024 / 1024).toFixed(1) + ' MB > ' + (MAX_FILE_SIZE / 1024 / 1024) + ' MB limit)\x1b[0m');
+        return '__TSH_FILE_TOO_LARGE__';
+      }
+      var buf = await file.arrayBuffer();
+      return new TextDecoder().decode(new Uint8Array(buf));
+    } catch (_) { return null; }
+  }
+
+  async function writeFile(path, content) {
+    path = resolveLocalPath(path);
+    var parentPath = path.replace(/\/[^/]+$/, '') || '/';
+    var name = path.split('/').filter(function(x) { return x; }).pop();
+    if (!name) return false;
+    var parent = await resolvePath(parentPath);
+    if (!parent || parent.kind !== 'directory') return false;
+    try {
+      var fh = await parent.getFileHandle(name, { create: true });
+      var w = await fh.createWritable({ keepExistingData: false });
+      await w.write(content); await w.close();
+      fsCache.clear(); return true;
+    } catch (_) { return false; }
+  }
+
+  async function createDir(path) {
+    path = resolveLocalPath(path);
+    var parentPath = path.replace(/\/[^/]+$/, '') || '/';
+    var name = path.split('/').filter(function(x) { return x; }).pop();
+    if (!name) return false;
+    var parent = await resolvePath(parentPath);
+    if (!parent || parent.kind !== 'directory') return false;
+    try { await parent.getDirectoryHandle(name, { create: true }); fsCache.clear(); return true; }
+    catch (_) { return false; }
+  }
+
+  async function removeEntry(path) {
+    path = resolveLocalPath(path);
+    var parentPath = path.replace(/\/[^/]+$/, '') || '/';
+    var name = path.split('/').filter(function(x) { return x; }).pop();
+    if (!name) return false;
+    var parent = await resolvePath(parentPath);
+    if (!parent || parent.kind !== 'directory') return false;
+    try { await parent.removeEntry(name, { recursive: true }); fsCache.clear(); return true; }
+    catch (_) { return false; }
+  }
+
+  async function copyFile(src, dst) {
+    var content = await readFile(src);
+    if (content === null || content === '__TSH_FILE_TOO_LARGE__') return false;
+    return writeFile(dst, content);
+  }
+
+  async function copyEntry(src, dst) {
+    var srcHandle = await resolvePath(src);
+    if (!srcHandle) return false;
+    if (srcHandle.kind === 'file') {
+      var content = await readFile(src);
+      if (content === null || content === '__TSH_FILE_TOO_LARGE__') return false;
+      return writeFile(dst, content);
+    }
+    /* directory: create dest dir, then recursively copy children */
+    if (!(await createDir(dst))) return false;
+    var entries = [];
+    var iter = srcHandle.entries();
+    var next;
+    while (!(next = await iter.next()).done) entries.push([next.value[0], next.value[1]]);
+    for (var i = 0; i < entries.length; i++) {
+      var childSrc = src + '/' + entries[i][0];
+      var childDst = dst + '/' + entries[i][0];
+      if (!(await copyEntry(childSrc, childDst))) return false;
+    }
+    return true;
+  }
+
+  async function findFiles(path, pattern) {
+    var results = [];
+    async function walk(currentPath, handle) {
+      if (handle.kind !== 'directory') return;
+      var iter = handle.entries(), next;
+      while (!(next = await iter.next()).done) {
+        var name = next.value[0], h = next.value[1];
+        var childPath = currentPath + '/' + name;
+        if (h.kind === 'file' && (!pattern || name.indexOf(pattern) >= 0)) results.push(childPath);
+        if (h.kind === 'directory') { results.push(childPath); await walk(childPath, h); }
+      }
+    }
+    var h = await resolvePath(path);
+    if (h) await walk(path, h);
+    return results;
+  }
+
+  async function treeDir(path, maxDepth) {
+    if (maxDepth === undefined) maxDepth = 3;
+    var out = '';
+    async function walk(currentPath, handle, depth, prefix) {
+      if (depth > maxDepth || handle.kind !== 'directory') return;
+      var entries = [], iter = handle.entries(), next;
+      while (!(next = await iter.next()).done) entries.push([next.value[0], next.value[1]]);
+      entries.sort(function(a, b) { return a[0].localeCompare(b[0]); });
+      for (var i = 0; i < entries.length; i++) {
+        var name = entries[i][0], h = entries[i][1];
+        var isLast = i === entries.length - 1;
+        var connector = isLast ? '\u2514\u2500\u2500 ' : '\u251c\u2500\u2500 ';
+        var isDir = h.kind === 'directory';
+        out += prefix + connector + (isDir ? '\x1b[34m' + name + '\x1b[0m' : name) + '\r\n';
+        if (isDir) {
+          var newPrefix = prefix + (isLast ? '    ' : '\u2502   ');
+          await walk(currentPath + '/' + name, h, depth + 1, newPrefix);
+        }
+      }
+    }
+    var h = await resolvePath(path);
+    if (h && h.kind === 'directory') {
+      out += path + '\r\n';
+      await walk(path, h, 1, '');
+    } else out += path + '\r\n';
+    return out;
+  }
+
+  async function calcDirSize(handle) {
+    var total = 0;
+    if (handle.kind === 'file') {
+      try { var f = await handle.getFile(); total = f.size; } catch (_) {}
+    } else if (handle.kind === 'directory') {
+      var iter = handle.entries(), next;
+      while (!(next = await iter.next()).done) total += await calcDirSize(next.value[1]);
+    }
+    return total;
+  }
+
+  /* ── Hash helpers ── */
+  function _md5(s) {
+    function R(n, c) { return (n << c) | (n >>> (32 - c)); }
+    function F(x, y, z) { return (x & y) | (~x & z); }
+    function G(x, y, z) { return (x & z) | (y & ~z); }
+    function H(x, y, z) { return x ^ y ^ z; }
+    function I(x, y, z) { return y ^ (x | ~z); }
+    var bytes = new TextEncoder().encode(s);
+    var len = bytes.length;
+    var words = [len * 8];
+    for (var i = 0; i < len; i++) words[i >>> 2] |= bytes[i] << ((i & 3) * 8);
+    words[len >>> 2] |= 0x80 << ((len & 3) * 8);
+    while (words.length % 16 !== 14) words.push(0);
+    var a = 0x67452301, b = 0xefcdab89, c = 0x98badcfe, d = 0x10325476;
+    var S = [7, 12, 17, 22, 5, 9, 14, 20, 4, 11, 16, 23, 6, 10, 15, 21];
+    var T = [0xd76aa478, 0xe8c7b756, 0x242070db, 0xc1bdceee, 0xf57c0faf, 0x4787c62a, 0xa8304613, 0xfd469501,
+      0x698098d8, 0x8b44f7af, 0xffff5bb1, 0x895cd7be, 0x6b901122, 0xfd987193, 0xa679438e, 0x49b40821];
+    for (var k = 0; k < words.length; k += 16) {
+      var AA = a, BB = b, CC = c, DD = d;
+      for (var i = 0; i < 16; i++) {
+        var f = F(b, c, d), g = i;
+        var t = c + R(a + f + T[i] + words[k + g], S[i & 3]);
+        a = d; d = c; c = b; b = t;
+      }
+      a = (a + AA) >>> 0; b = (b + BB) >>> 0; c = (c + CC) >>> 0; d = (d + DD) >>> 0;
+    }
+    return [a, b, c, d].map(function(x) { return x.toString(16).padStart(8, '0'); }).join('');
+  }
+
+  function _sha256(s) {
+    var bytes = new TextEncoder().encode(s);
+    var len = bytes.length;
+    var words = [];
+    for (var i = 0; i < len; i++) words[i >>> 2] |= bytes[i] << (24 - (i & 3) * 8);
+    words[len >>> 2] |= 0x80 << (24 - (len & 3) * 8);
+    while (words.length % 16 !== 14) words.push(0);
+    words.push(len * 8 >>> 0); words.push(0);
+    var H = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
+    var K = [0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+      0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+      0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+      0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+      0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+      0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+      0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+      0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2];
+    for (var k = 0; k < words.length; k += 16) {
+      var h = H.slice();
+      var W = words.slice(k, k + 16);
+      for (var i = 16; i < 64; i++) {
+        var s0 = ((W[i-15] >>> 7) | (W[i-15] << 25)) ^ ((W[i-15] >>> 18) | (W[i-15] << 14)) ^ (W[i-15] >>> 3);
+        var s1 = ((W[i-2] >>> 17) | (W[i-2] << 15)) ^ ((W[i-2] >>> 19) | (W[i-2] << 13)) ^ (W[i-2] >>> 10);
+        W[i] = (W[i-16] + s0 + W[i-7] + s1) >>> 0;
+      }
+      for (var i = 0; i < 64; i++) {
+        var s1_ = ((h[4] >>> 6) | (h[4] << 26)) ^ ((h[4] >>> 11) | (h[4] << 21)) ^ ((h[4] >>> 25) | (h[4] << 7));
+        var ch = (h[4] & h[5]) ^ (~h[4] & h[6]);
+        var t1 = (h[7] + s1_ + ch + K[i] + W[i]) >>> 0;
+        var s0_ = ((h[0] >>> 2) | (h[0] << 30)) ^ ((h[0] >>> 13) | (h[0] << 19)) ^ ((h[0] >>> 22) | (h[0] << 10));
+        var maj = (h[0] & h[1]) ^ (h[0] & h[2]) ^ (h[1] & h[2]);
+        var t2 = (s0_ + maj) >>> 0;
+        h[7] = h[6]; h[6] = h[5]; h[5] = h[4]; h[4] = (h[3] + t1) >>> 0;
+        h[3] = h[2]; h[2] = h[1]; h[1] = h[0]; h[0] = (t1 + t2) >>> 0;
+      }
+      for (var i = 0; i < 8; i++) H[i] = (H[i] + h[i]) >>> 0;
+    }
+    return H.map(function(x) { return x.toString(16).padStart(8, '0'); }).join('');
+  }
+
+  /* ── 命令表 ── */
+  var commands = {
+    /* ── theme ── */
+    theme: function(args) {
+      var name = args[1];
+      if (!name || name === 'list') {
+        var out = '\x1b[36mAvailable themes:\x1b[0m\r\n';
+        var names = Object.keys(THEMES);
+        for (var i = 0; i < names.length; i++) {
+          var marker = names[i] === currentTheme ? ' \x1b[32m\u25CF\x1b[0m' : '  ';
+          out += marker + ' ' + names[i] + '\r\n';
+        }
+        out += '\r\n\x1b[90mUsage: theme <name>   -- switch to theme\x1b[0m\r\n';
+        out += '\x1b[90mCurrent: \x1b[32m' + currentTheme + '\x1b[0m\r\n';
+        return out;
+      }
+      if (applyTheme(name)) return '\x1b[32mTheme switched to: ' + name + '\x1b[0m\r\n';
+      return '\x1b[31mUnknown theme: ' + name + '. Use \x1b[36mtheme list\x1b[0m\x1b[31m to see available themes.\x1b[0m\r\n';
+    },
+
+    /* ── jq ── */
+    jq: function(args, stdin) {
+      var input = args.slice(1).join(' ') || stdin || '';
+      if (input) {
+        try {
+          var obj = JSON.parse(input);
+          return JSON.stringify(obj, null, 2) + '\r\n';
+        } catch(e) { return '\x1b[31mjq: parse error: ' + e.message + '\x1b[0m\r\n'; }
+      }
+      return '\x1b[31mjq: usage: echo \'{"json":"str"}\' | jq  -- pretty-print JSON\x1b[0m\r\n';
+    },
+
+    /* ── grep ── */
+    grep: async function(args, stdin) {
+      var caseInsensitive = false, pattern = '', file = '';
+      for (var i = 1; i < args.length; i++) {
+        if (args[i] === '-i') caseInsensitive = true;
+        else if (!pattern) pattern = args[i];
+        else file = args[i];
+      }
+      if (!pattern) return '\x1b[31mgrep: missing pattern. Usage: grep [-i] <pattern> [file]\x1b[0m\r\n';
+      var content = stdin;
+      if (!content) {
+        if (!file || !dirHandle) return '\x1b[31mgrep: file required. Mount a folder first.\x1b[0m\r\n';
+        content = await readFile(resolveLocalPath(file));
+        if (content === null) return errorMsg('path', file);
+      }
+      var lines = content.split('\n');
+      var out = '';
+      var flags = caseInsensitive ? 'i' : '';
+      var re;
+      try { re = new RegExp(pattern, flags); } catch(e) { return '\x1b[31mgrep: invalid regex: ' + e.message + '\x1b[0m\r\n'; }
+      for (var j = 0; j < lines.length; j++) {
+        if (re.test(lines[j])) out += lines[j] + '\r\n';
+      }
+      return out || '\x1b[90m(no matches)\x1b[0m\r\n';
+    },
+
+    /* ── sed ── */
+    sed: async function(args, stdin) {
+      var expr = '', file = '';
+      for (var i = 1; i < args.length; i++) {
+        if (args[i].startsWith('s/') && !expr) expr = args[i];
+        else file = args[i];
+      }
+      if (!expr) return '\x1b[31msed: missing expression. Usage: sed \'s/pattern/replacement/\' [file]\x1b[0m\r\n';
+      var content = stdin;
+      if (!content) {
+        if (!file || !dirHandle) return '\x1b[31msed: file required. Mount a folder first.\x1b[0m\r\n';
+        content = await readFile(resolveLocalPath(file));
+        if (content === null) return errorMsg('path', file);
+      }
+      var m = expr.match(/^s\/(.+?)\/(.*?)\/(g?)$/);
+      if (!m) return '\x1b[31msed: invalid expression: ' + expr + '\x1b[0m\r\n';
+      try {
+        var re = new RegExp(m[1], m[3] === 'g' ? 'g' : '');
+        var result = content.replace(re, m[2]);
+        return result + (result.endsWith('\n') ? '' : '\r\n');
+      } catch(e) { return '\x1b[31msed: regex error: ' + e.message + '\x1b[0m\r\n'; }
+    },
+
+    /* ── vim / nano ── */
+    vim: async function(args) {
+      if (!dirHandle) return '\x1b[31mNo directory mounted. Mount a folder first.\x1b[0m\r\n';
+      var file = args[1]; if (!file) return '\x1b[31mvim: no file specified\x1b[0m\r\n';
+      var path = resolveLocalPath(file);
+      var content = await readFile(path);
+      if (content === null) content = '';
+      return openVim(path, content);
+    },
+    nano: async function(args) {
+      if (!dirHandle) return '\x1b[31mNo directory mounted. Mount a folder first.\x1b[0m\r\n';
+      var file = args[1]; if (!file) return '\x1b[31mnano: no file specified\x1b[0m\r\n';
+      var path = resolveLocalPath(file);
+      var content = await readFile(path);
+      if (content === null) content = '';
+      return openNano(path, content);
+    },
+
+    ls: async function(args) {
+      if (!dirHandle) return '\x1b[31mNo directory mounted. Click [Mount Folder] first.\x1b[0m\r\n';
+      var longMode = false, showHidden = false, path = cwd;
+      for (var i = 1; i < args.length; i++) {
+        if (args[i] === '-l' || args[i] === '-la' || args[i] === '-al') { longMode = true; showHidden = true; }
+        else if (args[i] === '-a') showHidden = true;
+        else if (!args[i].startsWith('-')) path = resolveLocalPath(args[i]);
+      }
+      var entries = await listDir(path);
+      if (!entries) return '\x1b[31mls: cannot access ' + path + '\x1b[0m\r\n';
+      var filtered = showHidden ? entries : entries.filter(function(e) { return !e.name.startsWith('.'); });
+      filtered.sort(function(a, b) {
+        if (a.kind !== b.kind) return a.kind === 'directory' ? -1 : 1;
+        return a.name.toLowerCase().localeCompare(b.name.toLowerCase());
+      });
+      return formatLs(filtered, longMode);
+    },
+    cd: async function(args) {
+      if (!dirHandle) return '\x1b[31mNo directory mounted.\x1b[0m\r\n';
+      var target = args[1] || '/', oldCwd = cwd, newPath;
+      if (target === '-') {
+        newPath = prevCwd;
+        prevCwd = oldCwd;
+        cwd = newPath;
+        zRecord(cwd);
+        return '';
+      }
+      if (target === '~') newPath = '/';
+      else if (target === '/') newPath = '/';
+      else if (target === '..') newPath = cwd.replace(/\/[^/]+$/, '') || '/';
+      else if (target.startsWith('/')) newPath = target;
+      else newPath = cwd === '/' ? '/' + target : cwd + '/' + target;
+      newPath = '/' + newPath.replace(/\\/g, '/').replace(/\/+/g, '/').replace(/^\/+/, '');
+      var h = await resolvePath(newPath);
+      if (h && h.kind === 'directory') { cwd = newPath; prevCwd = oldCwd; zRecord(cwd); return ''; }
+      return '\x1b[31mcd: no such directory: ' + target + '\x1b[0m\r\n';
+    },
+    cat: async function(args, stdin) {
+      var showN = false;
+      var files = [];
+      for (var i = 1; i < args.length; i++) {
+        if (args[i] === '-n') { showN = true; }
+        else if (!args[i].startsWith('-')) { files.push(args[i]); }
+      }
+
+      function getExt(filename) {
+        if (!filename) return '';
+        var parts = filename.split('.');
+        return parts.length > 1 ? parts[parts.length - 1].toLowerCase() : '';
+      }
+
+      function addLineNums(text) {
+        var lines = text.split('\n');
+        if (lines.length > 0 && lines[lines.length - 1] === '') lines.pop();
+        var w = String(lines.length).length;
+        for (var i = 0; i < lines.length; i++) {
+          var num = String(i + 1);
+          while (num.length < w) num = ' ' + num;
+          lines[i] = '\x1b[90m' + num + '\x1b[0m  ' + lines[i];
+        }
+        return lines.join('\n') + '\n';
+      }
+
+      function highlightJSON(text) {
+        try {
+          var obj = JSON.parse(text);
+          text = JSON.stringify(obj, null, 2);
+        } catch(_) {}
+        var lines = text.split('\n');
+        for (var i = 0; i < lines.length; i++) {
+          var line = lines[i];
+          line = line.replace(/^(\s*)"([^"]+)":/g, '$1\x1b[36m"$2"\x1b[0m:');
+          line = line.replace(/: "([^"]*)"/g, ': \x1b[32m"$1"\x1b[0m');
+          line = line.replace(/: (\d+\.?\d*)/g, ': \x1b[33m$1\x1b[0m');
+          line = line.replace(/: (true|false|null)/g, ': \x1b[35m$1\x1b[0m');
+          lines[i] = line;
+        }
+        return lines.join('\n');
+      }
+
+      function highlightJS(text) {
+        var keywords = ['function','var','let','const','return','if','else','for','while','class','export','import','async','await','try','catch','throw','new','this','true','false','null','undefined'];
+        var kwPat = new RegExp('\\b(' + keywords.join('|') + ')\\b', 'g');
+        var lines = text.split('\n');
+        for (var i = 0; i < lines.length; i++) {
+          var line = lines[i];
+          // comments
+          line = line.replace(/(\/\/.*$)/g, '\x1b[90m$1\x1b[0m');
+          // strings (single/double/template)
+          line = line.replace(/('(?:[^'\\]|\\.)*')/g, '\x1b[32m$1\x1b[0m');
+          line = line.replace(/("(?:[^"\\]|\\.)*")/g, '\x1b[32m$1\x1b[0m');
+          line = line.replace(/(`(?:[^`\\]|\\.)*`)/g, '\x1b[32m$1\x1b[0m');
+          // keywords
+          line = line.replace(kwPat, '\x1b[35m$1\x1b[0m');
+          // numbers
+          line = line.replace(/\b(\d+\.?\d*)\b/g, '\x1b[33m$1\x1b[0m');
+          lines[i] = line;
+        }
+        return lines.join('\n');
+      }
+
+      function highlightPython(text) {
+        var keywords = ['def','class','return','if','elif','else','for','while','import','from','try','except','finally','raise','with','as','yield','lambda','True','False','None','async','await','and','or','not','in','is','pass','break','continue'];
+        var kwPat = new RegExp('\\b(' + keywords.join('|') + ')\\b', 'g');
+        var lines = text.split('\n');
+        for (var i = 0; i < lines.length; i++) {
+          var line = lines[i];
+          // comments
+          line = line.replace(/(#.*$)/g, '\x1b[90m$1\x1b[0m');
+          // strings
+          line = line.replace(/("""(?:[^"\\]|\\.)*""")/g, '\x1b[32m$1\x1b[0m');
+          line = line.replace(/('''(?:[^'\\]|\\.)*''')/g, '\x1b[32m$1\x1b[0m');
+          line = line.replace(/("(?:[^"\\]|\\.)*")/g, '\x1b[32m$1\x1b[0m');
+          line = line.replace(/('(?:[^'\\]|\\.)*')/g, '\x1b[32m$1\x1b[0m');
+          // decorators
+          line = line.replace(/^(\s*@\w+)/g, '\x1b[36m$1\x1b[0m');
+          // keywords
+          line = line.replace(kwPat, '\x1b[35m$1\x1b[0m');
+          // numbers
+          line = line.replace(/\b(\d+\.?\d*)\b/g, '\x1b[33m$1\x1b[0m');
+          lines[i] = line;
+        }
+        return lines.join('\n');
+      }
+
+      function highlightHTML(text) {
+        var lines = text.split('\n');
+        for (var i = 0; i < lines.length; i++) {
+          var line = lines[i];
+          // comments
+          line = line.replace(/(<!--[\s\S]*?-->)/g, '\x1b[90m$1\x1b[0m');
+          // attributes
+          line = line.replace(/(\s)([\w-]+)=/g, '$1\x1b[33m$2\x1b[0m=');
+          // strings in attributes
+          line = line.replace(/=("[^"]*")/g, '=\x1b[32m$1\x1b[0m');
+          line = line.replace(/=('[^']*')/g, '=\x1b[32m$1\x1b[0m');
+          // tags
+          line = line.replace(/(<\/?)([\w-]+)/g, '$1\x1b[36m$2\x1b[0m');
+          line = line.replace(/(\/?>)/g, '\x1b[36m$1\x1b[0m');
+          lines[i] = line;
+        }
+        return lines.join('\n');
+      }
+
+      function highlightCSS(text) {
+        var lines = text.split('\n');
+        for (var i = 0; i < lines.length; i++) {
+          var line = lines[i];
+          // comments
+          line = line.replace(/(\/\*[\s\S]*?\*\/)/g, '\x1b[90m$1\x1b[0m');
+          // selectors (lines with { but not starting with property)
+          // properties
+          line = line.replace(/^(\s*)([\w-]+)(\s*:)/g, '$1\x1b[33m$2\x1b[0m$3');
+          // values
+          line = line.replace(/: ([^;{]+)/g, ': \x1b[32m$1\x1b[0m');
+          // selectors (class/id/tag at start of line)
+          line = line.replace(/^([.#]?[\w-][\w\s.#>-]*)(\s*\{)/g, '\x1b[36m$1\x1b[0m$2');
+          lines[i] = line;
+        }
+        return lines.join('\n');
+      }
+
+      function highlightMarkdown(text) {
+        var lines = text.split('\n');
+        var inCode = false;
+        for (var i = 0; i < lines.length; i++) {
+          var line = lines[i];
+          if (/^```/.test(line)) {
+            inCode = !inCode;
+            lines[i] = '\x1b[90m' + line + '\x1b[0m';
+            continue;
+          }
+          if (inCode) {
+            lines[i] = '\x1b[32m' + line + '\x1b[0m';
+            continue;
+          }
+          // headers
+          line = line.replace(/^(#{1,6})\s+(.+)$/, '\x1b[1m\x1b[36m$1 $2\x1b[0m');
+          // bold
+          line = line.replace(/\*\*(.+?)\*\*/g, '\x1b[1m\x1b[33m$1\x1b[0m');
+          // italic
+          line = line.replace(/\*(.+?)\*/g, '\x1b[33m$1\x1b[0m');
+          // links
+          line = line.replace(/\[([^\]]+)\]\(([^)]+)\)/g, '\x1b[34m[$1]($2)\x1b[0m');
+          lines[i] = line;
+        }
+        return lines.join('\n');
+      }
+
+      function highlightShell(text) {
+        var lines = text.split('\n');
+        for (var i = 0; i < lines.length; i++) {
+          var line = lines[i];
+          // comments
+          line = line.replace(/(#.*$)/g, '\x1b[90m$1\x1b[0m');
+          // strings
+          line = line.replace(/("(?:[^"\\]|\\.)*")/g, '\x1b[32m$1\x1b[0m');
+          line = line.replace(/('(?:[^'\\]|\\.)*')/g, '\x1b[32m$1\x1b[0m');
+          // commands (first word on line not starting with # or space+keyword)
+          line = line.replace(/^(\s*)(\w[\w.-]*)(\s)/g, '$1\x1b[36m$2\x1b[0m$3');
+          lines[i] = line;
+        }
+        return lines.join('\n');
+      }
+
+      function highlightC(text) {
+        var keywords = ['auto','break','case','const','continue','default','do','else','enum','extern','for','goto','if','register','return','sizeof','static','struct','switch','typedef','union','volatile','while','void','int','char','float','double','long','short','unsigned','signed','bool','true','false','NULL','class','namespace','public','private','protected','virtual','override','template','typename','using','new','delete','this','try','catch','throw','include','define'];
+        var kwPat = new RegExp('\\b(' + keywords.join('|') + ')\\b', 'g');
+        var lines = text.split('\n');
+        for (var i = 0; i < lines.length; i++) {
+          var line = lines[i];
+          // comments
+          line = line.replace(/(\/\/.*$)/g, '\x1b[90m$1\x1b[0m');
+          line = line.replace(/(\/\*[\s\S]*?\*\/)/g, '\x1b[90m$1\x1b[0m');
+          // preprocessor
+          line = line.replace(/^(#\s*\w+)/g, '\x1b[36m$1\x1b[0m');
+          // strings
+          line = line.replace(/("(?:[^"\\]|\\.)*")/g, '\x1b[32m$1\x1b[0m');
+          // keywords
+          line = line.replace(kwPat, '\x1b[35m$1\x1b[0m');
+          // numbers
+          line = line.replace(/\b(\d+\.?\d*)\b/g, '\x1b[33m$1\x1b[0m');
+          lines[i] = line;
+        }
+        return lines.join('\n');
+      }
+
+      function highlightRust(text) {
+        var keywords = ['as','break','const','continue','crate','else','enum','extern','false','fn','for','if','impl','in','let','loop','match','mod','move','mut','pub','ref','return','self','static','struct','super','trait','true','type','unsafe','use','where','while','async','await','dyn','abstract','become','box','do','final','macro','override','priv','typeof','unsized','virtual','yield'];
+        var kwPat = new RegExp('\\b(' + keywords.join('|') + ')\\b', 'g');
+        var lines = text.split('\n');
+        for (var i = 0; i < lines.length; i++) {
+          var line = lines[i];
+          // comments
+          line = line.replace(/(\/\/.*$)/g, '\x1b[90m$1\x1b[0m');
+          // strings
+          line = line.replace(/("(?:[^"\\]|\\.)*")/g, '\x1b[32m$1\x1b[0m');
+          // macros
+          line = line.replace(/(\w+!)/g, '\x1b[36m$1\x1b[0m');
+          // keywords
+          line = line.replace(kwPat, '\x1b[35m$1\x1b[0m');
+          // numbers
+          line = line.replace(/\b(\d+\.?\d*)\b/g, '\x1b[33m$1\x1b[0m');
+          lines[i] = line;
+        }
+        return lines.join('\n');
+      }
+
+      function highlightGo(text) {
+        var keywords = ['break','case','chan','const','continue','default','defer','else','fallthrough','for','func','go','goto','if','import','interface','map','package','range','return','select','struct','switch','type','var','true','false','nil','int','float','string','bool','byte','error'];
+        var kwPat = new RegExp('\\b(' + keywords.join('|') + ')\\b', 'g');
+        var lines = text.split('\n');
+        for (var i = 0; i < lines.length; i++) {
+          var line = lines[i];
+          // comments
+          line = line.replace(/(\/\/.*$)/g, '\x1b[90m$1\x1b[0m');
+          // strings
+          line = line.replace(/("(?:[^"\\]|\\.)*")/g, '\x1b[32m$1\x1b[0m');
+          line = line.replace(/(`(?:[^`\\]|\\.)*`)/g, '\x1b[32m$1\x1b[0m');
+          // keywords
+          line = line.replace(kwPat, '\x1b[35m$1\x1b[0m');
+          // numbers
+          line = line.replace(/\b(\d+\.?\d*)\b/g, '\x1b[33m$1\x1b[0m');
+          lines[i] = line;
+        }
+        return lines.join('\n');
+      }
+
+      function highlightYAML(text) {
+        var lines = text.split('\n');
+        for (var i = 0; i < lines.length; i++) {
+          var line = lines[i];
+          // comments
+          line = line.replace(/(#.*$)/g, '\x1b[90m$1\x1b[0m');
+          // keys
+          line = line.replace(/^(\s*)([\w.-]+)(\s*:)/g, '$1\x1b[36m$2\x1b[0m$3');
+          // strings
+          line = line.replace(/: "([^"]*)"/g, ': \x1b[32m"$1"\x1b[0m');
+          line = line.replace(/: '([^']*)'/g, ': \x1b[32m\'$1\'\x1b[0m');
+          line = line.replace(/: (.+)$/g, function(m, val) {
+            if (/^\d+\.?\d*$/.test(val.trim())) return ': \x1b[33m' + val + '\x1b[0m';
+            if (/^(true|false|null|yes|no|on|off)$/i.test(val.trim())) return ': \x1b[35m' + val + '\x1b[0m';
+            return ': \x1b[32m' + val + '\x1b[0m';
+          });
+          lines[i] = line;
+        }
+        return lines.join('\n');
+      }
+
+      function highlightFile(text, ext) {
+        switch (ext) {
+          case 'json': return highlightJSON(text);
+          case 'js': case 'ts': case 'jsx': case 'tsx': case 'mjs': case 'cjs': return highlightJS(text);
+          case 'py': case 'pyw': return highlightPython(text);
+          case 'html': case 'htm': case 'xml': case 'svg': return highlightHTML(text);
+          case 'css': case 'scss': case 'less': return highlightCSS(text);
+          case 'md': case 'markdown': return highlightMarkdown(text);
+          case 'sh': case 'bash': case 'zsh': case 'fish': return highlightShell(text);
+          case 'c': case 'cpp': case 'cc': case 'cxx': case 'h': case 'hpp': case 'hxx': return highlightC(text);
+          case 'rs': return highlightRust(text);
+          case 'go': return highlightGo(text);
+          case 'yaml': case 'yml': case 'toml': case 'ini': case 'cfg': case 'conf': return highlightYAML(text);
+          default: return text;
+        }
+      }
+
+      function truncate(text) {
+        var lines = text.split('\n');
+        if (lines.length > 10000) {
+          var total = lines.length;
+          lines = lines.slice(0, 1000);
+          return lines.join('\n') + '\n\x1b[90m... truncated (showing first 1000 of ' + total + ' lines)\x1b[0m\n';
+        }
+        return text;
+      }
+
+      function formatContent(text, filename) {
+        text = truncate(text);
+        var ext = getExt(filename);
+        text = highlightFile(text, ext);
+        if (showN) text = addLineNums(text);
+        if (!text.endsWith('\n')) text += '\r\n';
+        return text;
+      }
+
+      // Handle stdin from pipes
+      if (files.length === 0 && stdin !== undefined) {
+        return formatContent(stdin, '');
+      }
+
+      if (!dirHandle) return '\x1b[31mNo directory mounted.\x1b[0m\r\n';
+
+      var out = '';
+      for (var i = 0; i < files.length; i++) {
+        var path = resolveLocalPath(files[i]);
+        var content = await readFile(path);
+        if (content === null) {
+          out += errorMsg('path', files[i]);
+        } else if (content === '__TSH_FILE_TOO_LARGE__') {
+          out += ''; /* error already printed by readFile */
+        } else {
+          out += formatContent(content, files[i]);
+        }
+      }
+      return out;
+    },
+    mkdir: async function(args) {
+      if (!dirHandle) return '\x1b[31mNo directory mounted.\x1b[0m\r\n';
+      for (var i = 1; i < args.length; i++) {
+        if (args[i].startsWith('-')) continue;
+        var path = resolveLocalPath(args[i]);
+        if (!(await createDir(path))) return '\x1b[31mmkdir: cannot create ' + args[i] + '\x1b[0m\r\n';
+      }
+      return '';
+    },
+    rm: async function(args) {
+      if (!dirHandle) return '\x1b[31mNo directory mounted.\x1b[0m\r\n';
+      for (var i = 1; i < args.length; i++) {
+        if (args[i] === '-r' || args[i] === '-R' || args[i] === '-rf' || args[i] === '-fr') continue;
+        if (args[i] === '-f' || args[i].startsWith('-')) continue;
+        var path = resolveLocalPath(args[i]);
+        if (!(await removeEntry(path))) return '\x1b[31mrm: cannot remove ' + args[i] + '\x1b[0m\r\n';
+      }
+      return '';
+    },
+    touch: async function(args) {
+      if (!dirHandle) return '\x1b[31mNo directory mounted.\x1b[0m\r\n';
+      for (var i = 1; i < args.length; i++) {
+        if (args[i].startsWith('-')) continue;
+        var path = resolveLocalPath(args[i]);
+        if (!(await writeFile(path, ''))) return '\x1b[31mtouch: cannot create ' + args[i] + '\x1b[0m\r\n';
+      }
+      return '';
+    },
+    cp: async function(args) {
+      if (!dirHandle) return '\x1b[31mNo directory mounted.\x1b[0m\r\n';
+      var recursive = false;
+      var files = [];
+      for (var i = 1; i < args.length; i++) {
+        if (args[i] === '-r' || args[i] === '-R') { recursive = true; continue; }
+        if (args[i].startsWith('-')) continue;
+        files.push(args[i]);
+      }
+      if (files.length < 2) return '\x1b[31mcp: missing arguments\x1b[0m\r\n';
+      var dst = resolveLocalPath(files.pop());
+      var dstHandle = await resolvePath(dst);
+      var dstIsDir = dstHandle && dstHandle.kind === 'directory';
+      for (var j = 0; j < files.length; j++) {
+        var srcPath = resolveLocalPath(files[j]);
+        var name = files[j].split('/').filter(function(x) { return x; }).pop();
+        var dstPath = dstIsDir ? (dst + '/' + name) : dst;
+        var srcHandle = await resolvePath(srcPath);
+        if (srcHandle && srcHandle.kind === 'directory') {
+          if (!recursive) return '\x1b[31mcp: -r not specified; omitting directory \'' + files[j] + '\'\x1b[0m\r\n';
+          if (!(await copyEntry(srcPath, dstPath))) return '\x1b[31mcp: cannot copy ' + files[j] + '\x1b[0m\r\n';
+        } else {
+          if (!(await copyFile(srcPath, dstPath))) return '\x1b[31mcp: cannot copy ' + files[j] + '\x1b[0m\r\n';
+        }
+      }
+      return '';
+    },
+    mv: async function(args) {
+      if (!dirHandle) return '\x1b[31mNo directory mounted.\x1b[0m\r\n';
+      var files = [];
+      for (var i = 1; i < args.length; i++) {
+        if (args[i].startsWith('-')) continue;
+        files.push(args[i]);
+      }
+      if (files.length < 2) return '\x1b[31mmv: missing arguments\x1b[0m\r\n';
+      var dst = resolveLocalPath(files.pop());
+      var dstHandle = await resolvePath(dst);
+      var dstIsDir = dstHandle && dstHandle.kind === 'directory';
+      for (var j = 0; j < files.length; j++) {
+        var srcPath = resolveLocalPath(files[j]);
+        var name = files[j].split('/').filter(function(x) { return x; }).pop();
+        var dstPath = dstIsDir ? (dst + '/' + name) : dst;
+        var srcHandle = await resolvePath(srcPath);
+        if (!srcHandle) return '\x1b[31mmv: cannot stat \'' + files[j] + '\'\x1b[0m\r\n';
+        if (srcHandle.kind === 'directory') {
+          if (!(await copyEntry(srcPath, dstPath))) return '\x1b[31mmv: cannot move ' + files[j] + '\x1b[0m\r\n';
+        } else {
+          if (!(await copyFile(srcPath, dstPath))) return '\x1b[31mmv: cannot move ' + files[j] + '\x1b[0m\r\n';
+        }
+        if (!(await removeEntry(srcPath))) return '\x1b[31mmv: cannot remove source \'' + files[j] + '\'\x1b[0m\r\n';
+      }
+      return '';
+    },
+    stat: async function(args) {
+      if (!dirHandle) return '\x1b[31mNo directory mounted.\x1b[0m\r\n';
+      var path = resolveLocalPath(args[1] || '.');
+      var h = await resolvePath(path);
+      if (!h) return '\x1b[31mstat: cannot stat ' + (args[1] || '.') + '\x1b[0m\r\n';
+      return '  File: ' + path + '\r\n  Type: ' + h.kind + '\r\n';
+    },
+    du: async function(args) {
+      if (!dirHandle) return '\x1b[31mNo directory mounted.\x1b[0m\r\n';
+      var path = resolveLocalPath(args[1] || '.');
+      var h = await resolvePath(path);
+      if (!h) return '\x1b[31mdu: cannot access ' + (args[1] || '.') + '\x1b[0m\r\n';
+      var size = await calcDirSize(h);
+      return (size / 1024).toFixed(1) + ' KB\t' + path + '\r\n';
+    },
+    find: async function(args) {
+      if (!dirHandle) return '\x1b[31mNo directory mounted.\x1b[0m\r\n';
+      var path = cwd, pattern = '';
+      for (var i = 1; i < args.length; i++) {
+        if (args[i] === '-name' && i + 1 < args.length) { pattern = args[i + 1]; i++; }
+        else if (!args[i].startsWith('-')) path = resolveLocalPath(args[i]);
+      }
+      var results = await findFiles(path, pattern);
+      return results.join('\r\n') + '\r\n';
+    },
+    tree: async function(args) {
+      if (!dirHandle) return '\x1b[31mNo directory mounted.\x1b[0m\r\n';
+      var path = cwd, maxDepth = 3;
+      for (var i = 1; i < args.length; i++) {
+        if (args[i] === '-L' && i + 1 < args.length) { maxDepth = parseInt(args[i + 1]) || 3; i++; }
+        else if (!args[i].startsWith('-')) path = resolveLocalPath(args[i]);
+      }
+      return await treeDir(path, maxDepth);
+    },
+    pwd: function() { return cwd + '\r\n'; },
+    echo: function(args) { return args.slice(1).join(' ') + '\r\n'; },
+    date: function() { return new Date().toString() + '\r\n'; },
+    uname: function() { return 'TSH (Tiny Shell) -- Cloudflare Edition\r\n'; },
+    banner: function() {
+      return '\x1b[32m' +
+        ' \u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2557\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2557 \u2588\u2588\u2557  \u2588\u2588\u2557\r\n' +
+        ' \u2592\u2592\u2588\u2588\u2550\u2550\u2550\u2550\u255D\u2588\u2588\u2554\u2550\u2550\u2550\u2550\u255D\u2588\u2588\u2551  \u2588\u2588\u2551\r\n' +
+        '    \u2588\u2588\u2551   \u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2557\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2551\r\n' +
+        '    \u2588\u2588\u2551   \u255A\u2550\u2550\u2550\u2550\u2588\u2588\u2551\u2588\u2588\u2554\u2550\u2550\u2588\u2588\u2551\r\n' +
+        '    \u2588\u2588\u2551   \u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2551\u2588\u2588\u2551  \u2588\u2588\u2551\r\n' +
+        '    \u255A\u2550\u255D   \u255A\u2550\u2550\u2550\u2550\u2550\u2550\u255D\u255A\u2550\u255D  \u255A\u2550\u255D\r\n' +
+        '\x1b[0m  Tiny Shell -- Cloudflare Edition\r\n';
+    },
+    neofetch: function() {
+      return '\x1b[32m' +
+        '       /\\      \x1b[0m OS: Browser\r\n' +
+        '\x1b[32m      /  \\     \x1b[0m Shell: TSH v0.2\r\n' +
+        '\x1b[32m     /\\   \\    \x1b[0m Platform: ' + navigator.platform + '\r\n' +
+        '\x1b[32m    /      \\   \x1b[0m Cores: ' + navigator.hardwareConcurrency + '\r\n' +
+        '\x1b[32m   /   ,,   \\  \x1b[0m Memory: ' + (navigator.deviceMemory || '?') + ' GB\r\n' +
+        '\x1b[32m  /   |  |  -\\ \x1b[0m Online: ' + navigator.onLine + '\r\n' +
+        '\x1b[32m /_-\x27    \x27-_\\\x1b[0m\r\n';
+    },
+    fm: function(args) {
+      if (!dirHandle) return '\x1b[31mNo directory mounted. Mount a folder first.\x1b[0m\r\n';
+      return new Promise(function(resolve) {
+        fmActive = true; fmResolve = resolve;
+        FM.start();
+      });
+    },
+    /* ── alias ── */
+    alias: function(args) {
+      if (args.length === 1) {
+        var out = '';
+        var keys = Object.keys(aliases);
+        for (var i = 0; i < keys.length; i++) out += '  ' + keys[i] + '=' + aliases[keys[i]] + '\r\n';
+        return out || '\x1b[90m(no aliases)\x1b[0m\r\n';
+      }
+      var expr = args.slice(1).join(' ');
+      var eq = expr.indexOf('=');
+      if (eq < 0) {
+        var name = expr.trim();
+        if (aliases[name]) return '  ' + name + '=' + aliases[name] + '\r\n';
+        return '\x1b[31malias: ' + name + ' not found\x1b[0m\r\n';
+      }
+      var name = expr.substring(0, eq).trim();
+      var val = expr.substring(eq + 1).trim().replace(/^'|'$/g, '').replace(/^"|"$/g, '');
+      aliases[name] = val;
+      try { localStorage.setItem('tsh_aliases', JSON.stringify(aliases)); } catch(e) {}
+      return '';
+    },
+
+    /* ── base64 ── */
+    base64: function(args, stdin) {
+      var dec = false;
+      var input = stdin || '';
+      for (var i = 1; i < args.length; i++) {
+        if (args[i] === '-d' || args[i] === '--decode') dec = true;
+        else input += args[i] + ' ';
+      }
+      input = input.trim();
+      if (!input) return '\x1b[31mbase64: missing input. Usage: base64 [-d] <text>\x1b[0m\r\n';
+      try {
+        if (dec) return atob(input) + '\r\n';
+        return btoa(input) + '\r\n';
+      } catch(e) { return '\x1b[31mbase64: ' + e.message + '\x1b[0m\r\n'; }
+    },
+
+    /* ── cut ── */
+    cut: async function(args, stdin) {
+      var delim = '\t', fields = '';
+      var file = '';
+      for (var i = 1; i < args.length; i++) {
+        if (args[i] === '-d' && i + 1 < args.length) { delim = args[i + 1]; i++; }
+        else if (args[i].startsWith('-f')) fields = args[i].replace('-f', '');
+        else if (args[i] === '-f' && i + 1 < args.length) { fields = args[i + 1]; i++; }
+        else file = args[i];
+      }
+      if (!fields) return '\x1b[31mcut: missing -f option. Usage: cut -d<delim> -f<fields> [file]\x1b[0m\r\n';
+      var content = stdin;
+      if (!content) {
+        if (!file || !dirHandle) return '\x1b[31mcut: file required. Mount a folder first.\x1b[0m\r\n';
+        content = await readFile(resolveLocalPath(file));
+        if (content === null) return errorMsg('path', file);
+      }
+      var lines = content.split('\n');
+      var fieldNums = [];
+      fields.split(',').forEach(function(f) {
+        var r = f.split('-');
+        if (r.length === 2) for (var j = parseInt(r[0]) - 1; j < parseInt(r[1]); j++) fieldNums.push(j);
+        else fieldNums.push(parseInt(f) - 1);
+      });
+      var out = '';
+      for (var i = 0; i < lines.length; i++) {
+        var parts = lines[i].split(delim);
+        var row = [];
+        for (var j = 0; j < fieldNums.length; j++) if (fieldNums[j] < parts.length) row.push(parts[fieldNums[j]]);
+        out += row.join(delim) + '\r\n';
+      }
+      return out;
+    },
+
+    /* ── df ── */
+    df: async function(args) {
+      if (!dirHandle) return '\x1b[31mNo directory mounted.\x1b[0m\r\n';
+      var total = await calcDirSize(dirHandle);
+      return 'Filesystem     1K-blocks    Used Available Use%\r\n' +
+        'mounted         ' + Math.ceil(total / 1024).toString().padStart(8) + ' ' +
+        Math.ceil(total / 1024).toString().padStart(8) + '        0 100%\r\n';
+    },
+
+    /* ── diff ── */
+    diff: async function(args) {
+      var f1 = args[1], f2 = args[2];
+      if (!f1 || !f2) return '\x1b[31mdiff: usage: diff <file1> <file2>\x1b[0m\r\n';
+      if (!dirHandle) return '\x1b[31mNo directory mounted.\x1b[0m\r\n';
+      var c1 = (await readFile(resolveLocalPath(f1))) || '';
+      var c2 = (await readFile(resolveLocalPath(f2))) || '';
+      var l1 = c1.split('\n'), l2 = c2.split('\n');
+      var out = '';
+      var max = Math.max(l1.length, l2.length);
+      for (var i = 0; i < max; i++) {
+        var a = l1[i] || '', b = l2[i] || '';
+        if (a !== b) {
+          if (a) out += '\x1b[31m< ' + a + '\x1b[0m\r\n';
+          if (b) out += '\x1b[32m> ' + b + '\x1b[0m\r\n';
+        }
+      }
+      return out || '\x1b[90m(files identical)\x1b[0m\r\n';
+    },
+
+    /* ── env ── */
+    env: function(args) {
+      var out = '';
+      var keys = Object.keys(envVars);
+      for (var i = 0; i < keys.length; i++) out += keys[i] + '=' + envVars[keys[i]] + '\r\n';
+      return out || '\x1b[90m(no env vars set)\x1b[0m\r\n';
+    },
+
+    /* ── export ── */
+    export: function(args) {
+      var expr = args.slice(1).join(' ');
+      if (!expr) { return commands.env(args); }
+      var eq = expr.indexOf('=');
+      if (eq < 0) return '\x1b[31mexport: usage: export VAR=value\x1b[0m\r\n';
+      var name = expr.substring(0, eq).trim();
+      var val = expr.substring(eq + 1).trim().replace(/^'|'$/g, '').replace(/^"|"$/g, '');
+      envVars[name] = val;
+      try { localStorage.setItem('tsh_env', JSON.stringify(envVars)); } catch(e) {}
+      return '';
+    },
+
+    /* ── file ── */
+    file: async function(args) {
+      if (!args[1]) return '\x1b[31mfile: usage: file <path>\x1b[0m\r\n';
+      if (!dirHandle) return '\x1b[31mNo directory mounted.\x1b[0m\r\n';
+      var path = resolveLocalPath(args[1]);
+      var h = await resolvePath(path);
+      if (!h) return '\x1b[31mfile: cannot open ' + args[1] + '\x1b[0m\r\n';
+      if (h.kind === 'directory') return path + ': directory\r\n';
+      var content = await readFile(path);
+      if (content === null) return path + ': data\r\n';
+      var ext = (args[1].split('.').pop() || '').toLowerCase();
+      var types = { js:'JavaScript source', html:'HTML document', css:'CSS stylesheet', json:'JSON data',
+        md:'Markdown text', txt:'ASCII text', xml:'XML document', yml:'YAML config', yaml:'YAML config',
+        toml:'TOML config', sh:'shell script', bat:'batch file', py:'Python script', rs:'Rust source',
+        c:'C source', h:'C header', cpp:'C++ source', java:'Java source', go:'Go source',
+        png:'PNG image', jpg:'JPEG image', jpeg:'JPEG image', gif:'GIF image', svg:'SVG image',
+        pdf:'PDF document', zip:'Zip archive', gz:'Gzip compressed', tar:'Tar archive' };
+      if (types[ext]) return path + ': ' + types[ext] + '\r\n';
+      if (content.indexOf('\0') >= 0) return path + ': data\r\n';
+      return path + ': ASCII text\r\n';
+    },
+
+    /* ── free ── */
+    free: function() {
+      var mem = (navigator.deviceMemory || '?') + ' GB';
+      return '              total        used        free\r\n' +
+        'Mem:          ' + mem + '         ' + mem + '         0\r\n';
+    },
+
+    /* ── head ── */
+    head: async function(args, stdin) {
+      var n = 10, file = '';
+      for (var i = 1; i < args.length; i++) {
+        if (args[i] === '-n' && i + 1 < args.length) { n = parseInt(args[i + 1]) || 10; i++; }
+        else if (args[i].startsWith('-n')) n = parseInt(args[i].substring(2)) || 10;
+        else if (!args[i].startsWith('-')) file = args[i];
+      }
+      var content = stdin;
+      if (!content) {
+        if (!file || !dirHandle) return '\x1b[31mhead: file required. Mount a folder first.\x1b[0m\r\n';
+        content = await readFile(resolveLocalPath(file));
+        if (content === null) return errorMsg('path', file);
+      }
+      var lines = content.split('\n');
+      return lines.slice(0, n).join('\r\n') + '\r\n';
+    },
+
+    /* ── hexdump ── */
+    hexdump: async function(args) {
+      var file = args[1];
+      if (!file) return '\x1b[31mhexdump: usage: hexdump <file>\x1b[0m\r\n';
+      if (!dirHandle) return '\x1b[31mNo directory mounted.\x1b[0m\r\n';
+      var content = await readFile(resolveLocalPath(file));
+      if (content === null) return errorMsg('path', file);
+      var out = '';
+      var bytes = new TextEncoder().encode(content);
+      for (var i = 0; i < bytes.length; i += 16) {
+        var hex = '', ascii = '';
+        for (var j = 0; j < 16 && i + j < bytes.length; j++) {
+          var b = bytes[i + j];
+          hex += b.toString(16).padStart(2, '0') + ' ';
+          ascii += (b >= 32 && b < 127) ? String.fromCharCode(b) : '.';
+        }
+        out += i.toString(16).padStart(8, '0') + '  ' + hex.padEnd(48) + ' |' + ascii + '|\r\n';
+      }
+      return out;
+    },
+
+    /* ── history ── */
+    history: function(args) {
+      if (args[1] === '-c') {
+        historyBuf = [];
+        try { localStorage.removeItem('tsh_history'); } catch(e) {}
+        return '\x1b[90mHistory cleared.\x1b[0m\r\n';
+      }
+      var n = args[1] ? parseInt(args[1]) || 20 : 20;
+      var start = Math.max(0, historyBuf.length - n);
+      var out = '';
+      for (var i = start; i < historyBuf.length; i++) {
+        out += '  ' + (i + 1).toString().padStart(4) + '  ' + historyBuf[i] + '\r\n';
+      }
+      return out || '\x1b[90m(no history)\x1b[0m\r\n';
+    },
+
+    /* ── hostname ── */
+    hostname: function() { return 'tsh\r\n'; },
+
+    /* ── id ── */
+    id: function() { return 'uid=0(root) gid=0(root) groups=0(root)\r\n'; },
+
+    /* ── md5sum ── */
+    md5sum: async function(args) {
+      var file = args[1];
+      if (!file) return '\x1b[31mmd5sum: usage: md5sum <file>\x1b[0m\r\n';
+      if (!dirHandle) return '\x1b[31mNo directory mounted.\x1b[0m\r\n';
+      var content = await readFile(resolveLocalPath(file));
+      if (content === null) return errorMsg('path', file);
+      return _md5(content) + '  ' + file + '\r\n';
+    },
+
+    /* ── nl ── */
+    nl: async function(args, stdin) {
+      var file = args[1];
+      var content = stdin;
+      if (!content) {
+        if (!file || !dirHandle) return '\x1b[31mnl: file required. Mount a folder first.\x1b[0m\r\n';
+        content = await readFile(resolveLocalPath(file));
+        if (content === null) return errorMsg('path', file);
+      }
+      var lines = content.split('\n');
+      var out = '';
+      for (var i = 0; i < lines.length; i++) {
+        out += '  ' + (i + 1).toString().padStart(6) + '\t' + lines[i] + '\r\n';
+      }
+      return out;
+    },
+
+    /* ── ps ── */
+    ps: function() {
+      return '  PID TTY          TIME CMD\r\n' +
+        '    1 ?        00:00:00 tsh\r\n';
+    },
+
+    /* ── rev ── */
+    rev: async function(args, stdin) {
+      var content = stdin;
+      if (!content) {
+        var file = args[1];
+        if (!file) return '\x1b[31mrev: usage: rev [file]\x1b[0m\r\n';
+        if (!dirHandle) return '\x1b[31mNo directory mounted.\x1b[0m\r\n';
+        content = await readFile(resolveLocalPath(file));
+        if (content === null) return errorMsg('path', file);
+      }
+      var lines = content.split('\n');
+      var out = '';
+      for (var i = 0; i < lines.length; i++) out += lines[i].split('').reverse().join('') + '\r\n';
+      return out;
+    },
+
+    /* ── seq ── */
+    seq: function(args) {
+      var first = 1, last, step = 1;
+      if (args.length === 2) last = parseInt(args[1]);
+      else if (args.length === 3) { first = parseInt(args[1]); last = parseInt(args[2]); }
+      else if (args.length >= 4) { first = parseInt(args[1]); step = parseInt(args[2]); last = parseInt(args[3]); }
+      else return '\x1b[31mseq: usage: seq [first [step]] last\x1b[0m\r\n';
+      if (isNaN(last)) return '\x1b[31mseq: invalid number\x1b[0m\r\n';
+      var out = '';
+      for (var i = first; step > 0 ? i <= last : i >= last; i += step) out += i + '\r\n';
+      return out;
+    },
+
+    /* ── sha256sum ── */
+    sha256sum: async function(args) {
+      var file = args[1];
+      if (!file) return '\x1b[31msha256sum: usage: sha256sum <file>\x1b[0m\r\n';
+      if (!dirHandle) return '\x1b[31mNo directory mounted.\x1b[0m\r\n';
+      var content = await readFile(resolveLocalPath(file));
+      if (content === null) return errorMsg('path', file);
+      return _sha256(content) + '  ' + file + '\r\n';
+    },
+
+    /* ── sleep ── */
+    sleep: function(args) {
+      var sec = parseFloat(args[1]) || 0;
+      return new Promise(function(resolve) {
+        setTimeout(function() { resolve(''); }, Math.max(0, sec * 1000));
+      });
+    },
+
+    /* ── sort ── */
+    sort: async function(args, stdin) {
+      var rev = false, numeric = false, file = '';
+      for (var i = 1; i < args.length; i++) {
+        if (args[i] === '-r') rev = true;
+        else if (args[i] === '-n') numeric = true;
+        else if (!args[i].startsWith('-')) file = args[i];
+      }
+      var content = stdin;
+      if (!content) {
+        if (!file || !dirHandle) return '\x1b[31msort: file required. Mount a folder first.\x1b[0m\r\n';
+        content = await readFile(resolveLocalPath(file));
+        if (content === null) return errorMsg('path', file);
+      }
+      var lines = content.split('\n').filter(function(l) { return l !== ''; });
+      if (numeric) lines.sort(function(a, b) { return (parseFloat(a) || 0) - (parseFloat(b) || 0); });
+      else lines.sort();
+      if (rev) lines.reverse();
+      return lines.join('\r\n') + '\r\n';
+    },
+
+    /* ── source ── */
+    source: async function(args) {
+      var file = args[1];
+      if (!file) return '\x1b[31msource: usage: source <file>\x1b[0m\r\n';
+      if (!dirHandle) return '\x1b[31mNo directory mounted.\x1b[0m\r\n';
+      var content = await readFile(resolveLocalPath(file));
+      if (content === null) return errorMsg('path', file);
+      /* If file has .tsh extension, use TSH script interpreter */
+      if (file.toLowerCase().endsWith('.tsh')) {
+        if (window._TSH_SCRIPT) {
+          await window._TSH_SCRIPT.parseAndRun(content, window._tsh);
+          return '';
+        }
+        /* fall through to legacy mode if interpreter not loaded */
+      }
+      var lines = content.split('\n');
+      for (var i = 0; i < lines.length; i++) {
+        var l = lines[i].trim();
+        if (l && !l.startsWith('#')) await execCommand(l);
+      }
+      return '';
+    },
+
+    /* ── tsh: run .tsh script explicitly ── */
+    tsh: async function(args) {
+      var file = args[1];
+      if (!file) return '\x1b[31mtsh: usage: tsh <script.tsh>\x1b[0m\r\n';
+      if (!dirHandle) return '\x1b[31mNo directory mounted.\x1b[0m\r\n';
+      var content = await readFile(resolveLocalPath(file));
+      if (content === null) return errorMsg('path', file);
+      if (!window._TSH_SCRIPT) return '\x1b[31mtsh: script interpreter not loaded\x1b[0m\r\n';
+      await window._TSH_SCRIPT.parseAndRun(content, window._tsh);
+      return '';
+    },
+
+    /* ── plugin ── */
+    plugin: async function(args) {
+      var sub = args[1];
+      if (!sub) return '\x1b[31mplugin: usage: plugin install|list|uninstall|clear|purge [args]\x1b[0m\r\n';
+
+      if (sub === 'install') {
+        var url = args[2];
+        var cmdName = args[3];
+        if (!url) return '\x1b[31mplugin install: usage: plugin install <url> [cmd_name]\x1b[0m\r\n';
+        if (!cmdName) cmdName = extractCmdName(url);
+        pluginMap[cmdName] = url;
+        savePluginMap();
+        term.writeln('\x1b[90mplugin: installed \x1b[0m' + cmdName + '\x1b[90m -> \x1b[0m' + url);
+        return '';
+      }
+
+      if (sub === 'list') {
+        var keys = Object.keys(pluginMap);
+        if (keys.length === 0) return '\x1b[90mplugin: no plugins installed\x1b[0m\r\n';
+        var out = '';
+        for (var i = 0; i < keys.length; i++) {
+          out += '\x1b[36m' + keys[i] + '\x1b[0m\x1b[90m -> \x1b[0m' + pluginMap[keys[i]] + '\r\n';
+        }
+        return out;
+      }
+
+      if (sub === 'uninstall') {
+        var cmdName = args[2];
+        if (!cmdName) return '\x1b[31mplugin uninstall: usage: plugin uninstall <cmd>\x1b[0m\r\n';
+        if (!pluginMap[cmdName]) return '\x1b[31mplugin: ' + cmdName + ' not installed\x1b[0m\r\n';
+        delete pluginMap[cmdName];
+        savePluginMap();
+        term.writeln('\x1b[90mplugin: uninstalled \x1b[0m' + cmdName);
+        return '';
+      }
+
+      if (sub === 'clear') {
+        pluginMap = {};
+        savePluginMap();
+        term.writeln('\x1b[90mplugin: all plugins cleared\x1b[0m');
+        return '';
+      }
+
+      if (sub === 'purge') {
+        pluginCache = {};
+        pluginCacheOrder = [];
+        term.writeln('\x1b[90mplugin: code cache purged\x1b[0m');
+        return '';
+      }
+
+      return '\x1b[31mplugin: unknown subcommand: ' + sub + '\x1b[0m\r\n';
+    },
+
+    /* ── strings ── */
+    strings: async function(args) {
+      var file = args[1], minLen = parseInt(args[2]) || 4;
+      if (!file) return '\x1b[31mstrings: usage: strings <file> [min_length]\x1b[0m\r\n';
+      if (!dirHandle) return '\x1b[31mNo directory mounted.\x1b[0m\r\n';
+      var content = await readFile(resolveLocalPath(file));
+      if (content === null) return errorMsg('path', file);
+      var matches = (content.match(new RegExp('[\\x20-\\x7E]{' + minLen + ',}', 'g')) || []);
+      return matches.join('\r\n') + '\r\n';
+    },
+
+    /* ── tac ── */
+    tac: async function(args) {
+      if (!dirHandle) return '\x1b[31mNo directory mounted.\x1b[0m\r\n';
+      var out = '';
+      for (var i = 1; i < args.length; i++) {
+        if (args[i].startsWith('-')) continue;
+        var path = resolveLocalPath(args[i]);
+        var content = await readFile(path);
+        if (content === null) out += errorMsg('path', args[i]);
+        else {
+          var lines = content.split('\n');
+          out += lines.reverse().join('\r\n') + '\r\n';
+        }
+      }
+      return out;
+    },
+
+    /* ── tail ── */
+    tail: async function(args, stdin) {
+      var n = 10, file = '';
+      for (var i = 1; i < args.length; i++) {
+        if (args[i] === '-n' && i + 1 < args.length) { n = parseInt(args[i + 1]) || 10; i++; }
+        else if (args[i].startsWith('-n')) n = parseInt(args[i].substring(2)) || 10;
+        else if (!args[i].startsWith('-')) file = args[i];
+      }
+      var content = stdin;
+      if (!content) {
+        if (!file || !dirHandle) return '\x1b[31mtail: file required. Mount a folder first.\x1b[0m\r\n';
+        content = await readFile(resolveLocalPath(file));
+        if (content === null) return errorMsg('path', file);
+      }
+      var lines = content.split('\n');
+      return lines.slice(Math.max(0, lines.length - n)).join('\r\n') + '\r\n';
+    },
+
+    /* ── tee ── */
+    tee: async function(args, stdin) {
+      var append = false;
+      var file = '';
+      for (var i = 1; i < args.length; i++) {
+        if (args[i] === '-a') append = true;
+        else if (!args[i].startsWith('-')) file = args[i];
+      }
+      if (!file) return '\x1b[31mtee: usage: tee [-a] <file>  (reads from stdin)\x1b[0m\r\n';
+      if (!dirHandle) return '\x1b[31mNo directory mounted.\x1b[0m\r\n';
+      var content = stdin || '';
+      if (!content) return '\x1b[90mtee: no input from pipe\x1b[0m\r\n';
+      var path = resolveLocalPath(file);
+      var existing = '';
+      if (append) {
+        var c = await readFile(path);
+        if (c && c !== '__TSH_FILE_TOO_LARGE__') existing = c;
+      }
+      var ok = await writeFile(path, (existing ? existing : '') + content);
+      if (!ok) return '\x1b[31mtee: cannot write to ' + file + '\x1b[0m\r\n';
+      return content; /* pass through to next pipe segment */
+    },
+
+    /* ── tr ── */
+    tr: function(args, stdin) {
+      var inputText = stdin || args.slice(3).join(' ');
+      var set1 = args[1], set2 = args[2];
+      if (args[1] === '-d') {
+        inputText = stdin || args.slice(3).join(' ');
+        if (!args[2]) return '\x1b[31mtr: usage: tr [-d] <set1> [set2] <text>\x1b[0m\r\n';
+        if (!inputText) return '\x1b[31mtr: missing input text\x1b[0m\r\n';
+        var re = new RegExp('[' + args[2].replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&') + ']', 'g');
+        return inputText.replace(re, '') + '\r\n';
+      }
+      if (!set1 || !set2) return '\x1b[31mtr: usage: tr <set1> <set2> <text>\x1b[0m\r\n';
+      if (!inputText) return '\x1b[31mtr: missing input text\x1b[0m\r\n';
+      var map = {};
+      for (var i = 0; i < Math.min(set1.length, set2.length); i++) map[set1[i]] = set2[i];
+      var out = '';
+      for (var i = 0; i < inputText.length; i++) out += map[inputText[i]] || inputText[i];
+      return out + '\r\n';
+    },
+
+    /* ── uniq ── */
+    uniq: async function(args, stdin) {
+      var count = false, file = '';
+      for (var i = 1; i < args.length; i++) {
+        if (args[i] === '-c') count = true;
+        else if (!args[i].startsWith('-')) file = args[i];
+      }
+      var content = stdin;
+      if (!content) {
+        if (!file || !dirHandle) return '\x1b[31muniq: file required. Mount a folder first.\x1b[0m\r\n';
+        content = await readFile(resolveLocalPath(file));
+        if (content === null) return errorMsg('path', file);
+      }
+      var lines = content.split('\n');
+      var out = '', prev = null, cnt = 0;
+      for (var i = 0; i < lines.length; i++) {
+        if (lines[i] === prev) { cnt++; continue; }
+        if (prev !== null) out += (count ? '  ' + cnt.toString().padStart(7) + ' ' : '') + prev + '\r\n';
+        prev = lines[i]; cnt = 1;
+      }
+      if (prev !== null) out += (count ? '  ' + cnt.toString().padStart(7) + ' ' : '') + prev + '\r\n';
+      return out;
+    },
+
+    /* ── uptime ── */
+    uptime: function() {
+      var up = Math.floor((Date.now() - performance.timeOrigin) / 1000);
+      var d = Math.floor(up / 86400), h = Math.floor((up % 86400) / 3600), m = Math.floor((up % 3600) / 60);
+      return '  up ' + (d ? d + ' days ' : '') + h + ':' + m.toString().padStart(2, '0') + ', 0 users\r\n';
+    },
+
+    /* ── wc ── */
+    wc: async function(args, stdin) {
+      var file = '';
+      for (var i = 1; i < args.length; i++) {
+        if (!args[i].startsWith('-')) file = args[i];
+      }
+      var content = stdin;
+      if (!content) {
+        if (!file || !dirHandle) return '\x1b[31mwc: file required. Mount a folder first.\x1b[0m\r\n';
+        content = await readFile(resolveLocalPath(file));
+        if (content === null) return errorMsg('path', file);
+        file = file || 'stdin';
+      }
+      var lines = content.split('\n').length;
+      var words = (content.match(/\S+/g) || []).length;
+      var chars = content.length;
+      return '  ' + lines + ' ' + words + ' ' + chars + ' ' + (file || 'stdin') + '\r\n';
+    },
+
+    /* ── which ── */
+    which: function(args) {
+      if (!args[1]) return '\x1b[31mwhich: usage: which <command>\x1b[0m\r\n';
+      var cmd = args[1];
+      if (commands[cmd] || cmd === 'dir' || cmd === 'cls') return '/usr/bin/' + cmd + '\r\n';
+      if (aliases[cmd]) return cmd + ': aliased to ' + aliases[cmd] + '\r\n';
+      return '\x1b[31mwhich: no ' + cmd + ' in PATH\x1b[0m\r\n';
+    },
+
+    /* ── whoami ── */
+    whoami: function() { return 'root\r\n'; },
+
+    /* ── yes ── */
+    yes: function(args) {
+      var text = args.slice(1).join(' ') || 'y';
+      var out = '';
+      for (var i = 0; i < 100; i++) out += text + '\r\n';
+      return out;
+    },
+
+    /* ── z (zoxide-like directory jumper) ── */
+    z: async function(args) {
+      var keyword = args[1];
+      if (!keyword) {
+        var top = zDb.slice(0, 10);
+        if (top.length === 0) return '\x1b[90mz: no entries yet. Use cd to populate.\x1b[0m\r\n';
+        var out = '';
+        for (var i = 0; i < top.length; i++) {
+          out += '  ' + top[i].weight.toString().padStart(4) + '  ' + top[i].path + '\r\n';
+        }
+        return out;
+      }
+      if (!dirHandle) return '\x1b[31mNo directory mounted.\x1b[0m\r\n';
+      var q = keyword.toLowerCase();
+      var best = null, bestScore = -1;
+      for (var i = 0; i < zDb.length; i++) {
+        var p = zDb[i].path.toLowerCase();
+        var score = 0, lastIdx = -1;
+        var allMatch = true;
+        for (var j = 0; j < q.length; j++) {
+          var idx = p.indexOf(q[j], lastIdx + 1);
+          if (idx < 0) { allMatch = false; break; }
+          if (idx === lastIdx + 1) score += 10; /* consecutive bonus */
+          score += 5;
+          lastIdx = idx;
+        }
+        if (allMatch) {
+          score += zDb[i].weight * 2;
+          score -= p.length; /* shorter path bonus */
+          if (p === q) score += 100; /* exact match */
+          if (score > bestScore) { bestScore = score; best = zDb[i]; }
+        }
+      }
+      if (!best) return '\x1b[31mz: no match for ' + keyword + '\x1b[0m\r\n';
+      var h = await resolvePath(best.path);
+      if (h && h.kind === 'directory') { cwd = best.path; zRecord(cwd); return ''; }
+      return '\x1b[31mz: directory not found: ' + best.path + '\x1b[0m\r\n';
+    },
+
+    help: function() {
+      return '\x1b[36mTSH Commands (busybox-style):\x1b[0m\r\n' +
+        '  \x1b[33mFile Ops (require mounted folder):\x1b[0m\r\n' +
+        '  ls [-l] [-a] [path]   - list directory (color-coded by file type)\r\n' +
+        '  cd [path|-|~]          - change directory (cd - = back, cd ~ = root)\r\n' +
+        '  cat <file...>          - print file content\r\n' +
+        '  mkdir <dir...>         - create directory\r\n' +
+        '  rm [-r] [-f] <path...> - remove file/directory\r\n' +
+        '  touch <file...>        - create empty file\r\n' +
+        '  cp [-r] <src...> <dst> - copy files\r\n' +
+        '  mv <src...> <dst>      - move files\r\n' +
+        '  tree [-L N] [path]     - tree view\r\n' +
+        '  find [path] [-name p]  - find files\r\n' +
+        '  stat [path]            - file status\r\n' +
+        '  du [path]              - disk usage\r\n' +
+        '  pwd                    - print working directory\r\n' +
+        '  \x1b[33mNavigation:\x1b[0m\r\n' +
+        '  z [keyword]            - fuzzy jump to directory (zoxide-like)\r\n' +
+        '  \x1b[33mText Processing:\x1b[0m\r\n' +
+        '  grep [-i] <p> <file>   - search file\r\n' +
+        '  sed \'s/old/new/\' <file> - substitute text\r\n' +
+        '  head [-n N] <file>     - first N lines\r\n' +
+        '  tail [-n N] <file>     - last N lines\r\n' +
+        '  wc <file>              - line/word/char count\r\n' +
+        '  sort [-r] [-n] <file>  - sort lines\r\n' +
+        '  uniq [-c] <file>       - deduplicate lines\r\n' +
+        '  cut -d<d> -f<f> <file> - extract columns\r\n' +
+        '  tr [-d] <s1> [s2] <t>  - translate chars\r\n' +
+        '  rev <file>             - reverse lines\r\n' +
+        '  nl <file>              - number lines\r\n' +
+        '  tac <file>             - reverse cat\r\n' +
+        '  diff <f1> <f2>         - compare files\r\n' +
+        '  strings <file> [n]     - extract strings\r\n' +
+        '  hexdump <file>         - hex dump\r\n' +
+        '  base64 [-d] <text>     - encode/decode base64\r\n' +
+        '  md5sum <file>          - MD5 hash\r\n' +
+        '  sha256sum <file>       - SHA256 hash\r\n' +
+        '  file <path>            - detect file type\r\n' +
+        '  jq \'{"json":"str"}\'    - format JSON\r\n' +
+        '  \x1b[33mEditors:\x1b[0m\r\n' +
+        '  vim <file>             - edit file (vim)\r\n' +
+        '  nano <file>            - edit file (nano)\r\n' +
+        '  \x1b[33mFile Manager:\x1b[0m\r\n' +
+        '  fm                     - launch TUI file manager\r\n' +
+        '  \x1b[33mSystem:\x1b[0m\r\n' +
+        '  alias [name[=value]]   - view/set aliases\r\n' +
+        '  env                    - show env vars\r\n' +
+        '  export VAR=value       - set env var\r\n' +
+        '  source <file>          - execute script file\r\n' +
+        '  tsh <file.tsh>          - run TSH script (with control flow)\r\n' +
+        '  plugin install <url>    - install plugin from URL\r\n' +
+        '  plugin list|uninstall   - manage plugins\r\n' +
+        '  history [N]            - show command history\r\n' +
+        '  which <cmd>            - show command path\r\n' +
+        '  sleep <sec>            - pause for seconds\r\n' +
+        '  seq [f [s]] last       - number sequence\r\n' +
+        '  yes [text]             - repeat text\r\n' +
+        '  id, whoami, hostname   - user info\r\n' +
+        '  uptime, df, free, ps   - system info\r\n' +
+        '  \x1b[33mBuilt-in (no mount needed):\x1b[0m\r\n' +
+        '  echo <text>            - print text\r\n' +
+        '  date                   - show date/time\r\n' +
+        '  uname                  - system info\r\n' +
+        '  theme [name]           - switch theme\r\n' +
+        '  banner, neofetch       - fun stuff\r\n' +
+        '  clear, cls             - clear screen\r\n' +
+        '  help                   - this help\r\n';
+    }
+  };
+
+  /* ── Vim 编辑器 (终端内渲染, onData 输入) ── */
+  function openVim(path, content) {
+    return new Promise(function(resolve) {
+      var lines = content ? content.split('\n') : [''];
+      if (lines.length === 0) lines = [''];
+      var mode = 'NORMAL';
+      var cmdBuf = '';
+      var showLineNum = false;
+      var yankBuf = '';
+      var searchQuery = '';
+      var cursorRow = 0, cursorCol = 0;
+      var scrollOffset = 0;
+      var modified = false;
+      var waitKey = '';
+      var filename = path.split('/').pop() || path;
+      var rows = term.rows, cols = term.cols;
+      var vRows = rows - 1;
+      if (vRows < 1) vRows = 1;
+
+      editorActive = true;
+      term.write('\x1b[2J\x1b[H');
+
+      function render() {
+        var out = '';
+        if (cursorRow < scrollOffset) scrollOffset = cursorRow;
+        if (cursorRow >= scrollOffset + vRows) scrollOffset = cursorRow - vRows + 1;
+        if (scrollOffset < 0) scrollOffset = 0;
+
+        for (var i = 0; i < vRows; i++) {
+          var li = scrollOffset + i;
+          out += '\x1b[' + (i+1) + ';1H\x1b[2K';
+          if (li < lines.length) {
+            if (showLineNum) {
+              var n = String(li + 1);
+              out += '\x1b[90m' + '    '.substring(0, 4 - n.length) + n + ' \x1b[0m';
+            }
+            var l = lines[li];
+            if (l.length > cols - (showLineNum ? 6 : 1)) l = l.substring(0, cols - (showLineNum ? 6 : 1));
+            out += l;
+          } else {
+            out += '\x1b[34m~\x1b[0m';
+          }
+        }
+
+        out += '\x1b[' + rows + ';1H\x1b[2K\x1b[7m';
+        var s = ' "' + filename + '" ';
+        if (modified) s += '[Modified] ';
+        var modes = {NORMAL:'NORMAL',INSERT:'INSERT',COMMAND:'COMMAND'};
+        s += '-- ' + (modes[mode]||mode) + ' --';
+        while (s.length < cols) s += ' ';
+        out += s + '\x1b[0m';
+
+        if (mode === 'COMMAND') {
+          out += '\x1b[' + (rows-1) + ';1H\x1b[2K';
+          if (searchQuery) out += '/' + searchQuery;
+          else out += ':' + cmdBuf;
+        }
+
+        var sr = cursorRow - scrollOffset + 1;
+        var sc = (showLineNum ? 5 : 0) + cursorCol + 1;
+        if (sr > vRows) sr = vRows;
+        if (sc > cols) sc = cols;
+        out += '\x1b[' + sr + ';' + sc + 'H';
+
+        term.write(out);
+      }
+
+      function input(data) {
+        /* Parse escape sequences from raw terminal data */
+        var i = 0;
+        while (i < data.length) {
+          var ch = data[i], code = data.charCodeAt(i);
+
+          /* ESC sequence: arrow keys, Home, End, PgUp, PgDn, Delete */
+          if (ch === '\x1b' && i + 1 < data.length && data[i+1] === '[') {
+            var j = i + 2;
+            while (j < data.length && data.charCodeAt(j) >= 0x30 && data.charCodeAt(j) <= 0x3f) j++;
+            if (j < data.length) j++;
+            var seq = data.substring(i, j);
+            i = j;
+            if (seq === '\x1b[A') { moveUp(); }
+            else if (seq === '\x1b[B') { moveDown(); }
+            else if (seq === '\x1b[C') { moveRight(); }
+            else if (seq === '\x1b[D') { moveLeft(); }
+            else if (seq === '\x1b[5~') { pageUp(); }
+            else if (seq === '\x1b[6~') { pageDown(); }
+            else if (seq === '\x1b[H' || seq === '\x1b[1~') { homeKey(); }
+            else if (seq === '\x1b[F' || seq === '\x1b[4~') { endKey(); }
+            else if (seq === '\x1b[3~') { deleteKey(); }
+            continue;
+          }
+
+          /* Standalone Escape */
+          if (ch === '\x1b') { i++; escapeKey(); continue; }
+
+          /* Enter */
+          if (ch === '\r' || ch === '\n') { i++; enterKey(); continue; }
+
+          /* Backspace */
+          if (ch === '\x7f' || ch === '\x08') { i++; backspaceKey(); continue; }
+
+          /* Tab */
+          if (ch === '\t') { i++; tabKey(); continue; }
+
+          /* Ctrl+key */
+          if (code >= 1 && code <= 26) {
+            i++;
+            var ctrlKey = String.fromCharCode(code + 64).toLowerCase();
+            ctrlCombo(ctrlKey);
+            continue;
+          }
+
+          /* Regular printable char */
+          if (code >= 32) {
+            charKey(ch);
+            i++;
+            continue;
+          }
+          i++;
+        }
+        render();
+      }
+
+      /* ── Key handlers ── */
+      function escapeKey() {
+        if (mode === 'INSERT') { mode = 'NORMAL'; if (cursorCol > 0) cursorCol--; }
+        else if (mode === 'COMMAND') { cmdBuf = ''; searchQuery = ''; mode = 'NORMAL'; }
+        /* NORMAL: ignore */
+      }
+
+      function enterKey() {
+        if (mode === 'INSERT') {
+          var rest = lines[cursorRow].substring(cursorCol);
+          lines[cursorRow] = lines[cursorRow].substring(0, cursorCol);
+          lines.splice(cursorRow+1, 0, rest);
+          cursorRow++; cursorCol = 0; modified = true;
+        } else if (mode === 'COMMAND') {
+          if (searchQuery) {
+            var q = searchQuery.toLowerCase();
+            for (var i = cursorRow+1; i < lines.length; i++) {
+              if (lines[i].toLowerCase().indexOf(q) >= 0) { cursorRow = i; cursorCol = lines[i].toLowerCase().indexOf(q); break; }
+            }
+            searchQuery = ''; cmdBuf = '';
+          } else {
+            var cmd = cmdBuf.trim(); cmdBuf = '';
+            if (cmd === 'w' || cmd === 'write') { writeFile(path, lines.join('\n')); modified = false; }
+            else if (cmd === 'q' || cmd === 'quit') { cleanup('\x1b[90m── Closed ──\x1b[0m\r\n'); return; }
+            else if (cmd === 'wq' || cmd === 'x') { writeFile(path, lines.join('\n')); cleanup('\x1b[32mSaved: ' + path + '\x1b[0m\r\n'); return; }
+            else if (cmd === 'q!') { cleanup('\x1b[90m── Force quit ──\x1b[0m\r\n'); return; }
+            else if (cmd === 'set nu' || cmd === 'set number') { showLineNum = true; }
+            else if (cmd === 'set nonu' || cmd === 'set nonumber') { showLineNum = false; }
+          }
+          mode = 'NORMAL';
+        }
+      }
+
+      function backspaceKey() {
+        if (mode === 'INSERT') {
+          if (cursorCol > 0) {
+            lines[cursorRow] = lines[cursorRow].substring(0, cursorCol-1) + lines[cursorRow].substring(cursorCol);
+            cursorCol--; modified = true;
+          } else if (cursorRow > 0) {
+            cursorCol = lines[cursorRow-1].length;
+            lines[cursorRow-1] += lines[cursorRow];
+            lines.splice(cursorRow, 1); cursorRow--; modified = true;
+          }
+        } else if (mode === 'COMMAND') {
+          if (searchQuery) searchQuery = searchQuery.slice(0,-1);
+          else cmdBuf = cmdBuf.slice(0,-1);
+        }
+      }
+
+      function deleteKey() {
+        if (mode === 'INSERT') {
+          if (cursorCol < lines[cursorRow].length) {
+            lines[cursorRow] = lines[cursorRow].substring(0, cursorCol) + lines[cursorRow].substring(cursorCol+1);
+            modified = true;
+          } else if (cursorRow < lines.length-1) {
+            lines[cursorRow] += lines[cursorRow+1];
+            lines.splice(cursorRow+1, 1); modified = true;
+          }
+        }
+      }
+
+      function tabKey() {
+        if (mode === 'INSERT') {
+          lines[cursorRow] = lines[cursorRow].substring(0,cursorCol) + '  ' + lines[cursorRow].substring(cursorCol);
+          cursorCol += 2; modified = true;
+        }
+      }
+
+      function moveUp() {
+        if (mode === 'INSERT' || mode === 'NORMAL') {
+          cursorRow = Math.max(0, cursorRow-1);
+          cursorCol = Math.min(cursorCol, lines[cursorRow].length);
+        }
+      }
+      function moveDown() {
+        if (mode === 'INSERT' || mode === 'NORMAL') {
+          if (cursorRow < lines.length-1) { cursorRow++; cursorCol = Math.min(cursorCol, lines[cursorRow].length); }
+        }
+      }
+      function moveLeft() {
+        if (mode === 'INSERT') { cursorCol = Math.max(0, cursorCol-1); }
+        else if (mode === 'NORMAL') { cursorCol = Math.max(0, cursorCol-1); }
+      }
+      function moveRight() {
+        if (mode === 'INSERT') { cursorCol = Math.min(lines[cursorRow].length, cursorCol+1); }
+        else if (mode === 'NORMAL') { cursorCol = Math.min(lines[cursorRow].length, cursorCol+1); }
+      }
+      function homeKey() {
+        if (mode === 'INSERT') { cursorCol = 0; }
+        else if (mode === 'NORMAL') { cursorCol = 0; }
+      }
+      function endKey() {
+        cursorCol = lines[cursorRow].length;
+      }
+      function pageUp() {
+        cursorRow = Math.max(0, cursorRow-vRows); cursorCol = 0;
+      }
+      function pageDown() {
+        cursorRow = Math.min(lines.length-1, cursorRow+vRows); cursorCol = 0;
+      }
+
+      function ctrlCombo(k) {
+        if (k === 's') { writeFile(path, lines.join('\n')); modified = false; }
+        else if (k === 'c' && mode === 'INSERT') { mode = 'NORMAL'; if (cursorCol > 0) cursorCol--; }
+      }
+
+      function charKey(ch) {
+        if (mode === 'INSERT') {
+          lines[cursorRow] = lines[cursorRow].substring(0,cursorCol) + ch + lines[cursorRow].substring(cursorCol);
+          cursorCol++; modified = true;
+        } else if (mode === 'COMMAND') {
+          if (searchQuery) searchQuery += ch;
+          else cmdBuf += ch;
+        } else {
+          /* NORMAL mode */
+          if (ch === 'i') { mode = 'INSERT'; }
+          else if (ch === 'I') { cursorCol = 0; mode = 'INSERT'; }
+          else if (ch === 'a') { if (cursorCol < lines[cursorRow].length) cursorCol++; mode = 'INSERT'; }
+          else if (ch === 'A') { cursorCol = lines[cursorRow].length; mode = 'INSERT'; }
+          else if (ch === 'o') { lines.splice(cursorRow+1, 0, ''); cursorRow++; cursorCol = 0; mode = 'INSERT'; modified = true; }
+          else if (ch === 'O') { lines.splice(cursorRow, 0, ''); cursorCol = 0; mode = 'INSERT'; modified = true; }
+          else if (ch === ':') { cmdBuf = ''; searchQuery = ''; mode = 'COMMAND'; }
+          else if (ch === '/') { cmdBuf = ''; searchQuery = ''; mode = 'COMMAND'; }
+
+          else if (ch === 'd' && waitKey === 'd') {
+            if (lines.length > 1) {
+              yankBuf = lines[cursorRow];
+              lines.splice(cursorRow, 1);
+              if (cursorRow >= lines.length) cursorRow = lines.length-1;
+              cursorCol = 0; modified = true;
+            }
+            waitKey = '';
+          } else if (ch === 'y' && waitKey === 'y') {
+            yankBuf = lines[cursorRow]; waitKey = '';
+          } else if (ch === 'g' && waitKey === 'g') {
+            cursorRow = 0; cursorCol = 0; scrollOffset = 0; waitKey = '';
+          } else {
+            waitKey = (ch === 'd' || ch === 'y' || ch === 'g') ? ch : '';
+
+            if (ch === 'h') { cursorCol = Math.max(0, cursorCol-1); }
+            else if (ch === 'j') { if (cursorRow < lines.length-1) { cursorRow++; cursorCol = Math.min(cursorCol, lines[cursorRow].length); } }
+            else if (ch === 'k') { cursorRow = Math.max(0, cursorRow-1); cursorCol = Math.min(cursorCol, lines[cursorRow].length); }
+            else if (ch === 'l') { cursorCol = Math.min(lines[cursorRow].length, cursorCol+1); }
+            else if (ch === '0') { cursorCol = 0; }
+            else if (ch === '$') { cursorCol = lines[cursorRow].length; }
+            else if (ch === 'G') { cursorRow = lines.length-1; cursorCol = 0; }
+            else if (ch === 'x') { if (cursorCol < lines[cursorRow].length) { lines[cursorRow] = lines[cursorRow].substring(0,cursorCol) + lines[cursorRow].substring(cursorCol+1); modified = true; } }
+            else if (ch === 'p') { if (yankBuf) { lines.splice(cursorRow+1, 0, yankBuf); cursorRow++; cursorCol = 0; modified = true; } }
+            else if (ch === 'P') { if (yankBuf) { lines.splice(cursorRow, 0, yankBuf); cursorCol = 0; modified = true; } }
+            else if (ch === 'w') { var ln = lines[cursorRow], p = cursorCol; while (p < ln.length && ln[p] !== ' ' && ln[p] !== '\t') p++; while (p < ln.length && (ln[p] === ' ' || ln[p] === '\t')) p++; cursorCol = p; }
+            else if (ch === 'b') { var ln = lines[cursorRow], p = cursorCol-1; if (p < 0) p = 0; while (p > 0 && (ln[p] === ' ' || ln[p] === '\t')) p--; while (p > 0 && ln[p] !== ' ' && ln[p] !== '\t') p--; if (p > 0 && (ln[p] === ' ' || ln[p] === '\t')) p++; cursorCol = p; }
+            else if (ch === '^') { var ln = lines[cursorRow], fi = 0; while (fi < ln.length && (ln[fi] === ' ' || ln[fi] === '\t')) fi++; cursorCol = fi; }
+          }
+        }
+      }
+
+      function cleanup(msg) {
+        editorActive = false;
+        editorInputFn = null;
+        term.write('\x1b[2J\x1b[3J\x1b[H');
+        resolve(msg);
+      }
+
+      editorInputFn = input;
+      render();
+    });
+  }
+
+  /* ── Nano 编辑器 (终端内渲染, onData 输入) ── */
+  function openNano(path, content) {
+    return new Promise(function(resolve) {
+      var lines = content ? content.split('\n') : [''];
+      if (lines.length === 0) lines = [''];
+      var cursorRow = 0, cursorCol = 0;
+      var scrollOffset = 0;
+      var modified = false;
+      var clipboard = '';
+      var searchActive = false, searchQuery = '';
+      var filename = path.split('/').pop() || path;
+      var rows = term.rows, cols = term.cols;
+      var vRows = rows - 3;
+      if (vRows < 1) vRows = 1;
+
+      editorActive = true;
+      term.write('\x1b[2J\x1b[H');
+
+      function render() {
+        var out = '';
+        if (cursorRow < scrollOffset) scrollOffset = cursorRow;
+        if (cursorRow >= scrollOffset + vRows) scrollOffset = cursorRow - vRows + 1;
+        if (scrollOffset < 0) scrollOffset = 0;
+
+        out += '\x1b[1;1H\x1b[2K\x1b[7m';
+        var hdr = '  GNU nano 2.0.6';
+        var fp = 'File: ' + filename;
+        while (hdr.length + fp.length + 2 < cols) hdr += ' ';
+        hdr += fp;
+        while (hdr.length < cols) hdr += ' ';
+        out += hdr + '\x1b[0m';
+
+        for (var i = 0; i < vRows; i++) {
+          var li = scrollOffset + i;
+          out += '\x1b[' + (i+2) + ';1H\x1b[2K';
+          if (li < lines.length) {
+            var l = lines[li];
+            if (l.length > cols - 1) l = l.substring(0, cols - 1);
+            out += l;
+          }
+        }
+
+        out += '\x1b[' + (rows-1) + ';1H\x1b[2K\x1b[7m';
+        if (searchActive) {
+          out += 'Search: ' + searchQuery;
+        } else {
+          var st = ' [ ' + lines.length + ' lines ]';
+          if (modified) st = ' [ Modified ]' + st;
+          while (st.length < cols) st += ' ';
+          out += st;
+        }
+        out += '\x1b[0m';
+
+        out += '\x1b[' + rows + ';1H\x1b[2K';
+        var scs = [
+          ['^G','Help'],['^O','Write Out'],['^F','Where Is'],
+          ['^K','Cut'],['^U','Paste'],['^X','Exit']
+        ];
+        var sc = '';
+        for (var si = 0; si < scs.length; si++) {
+          sc += '\x1b[7m ' + scs[si][0] + ' \x1b[0m ' + scs[si][1] + '  ';
+        }
+        while (sc.length < cols) sc += ' ';
+        out += sc;
+
+        var sr = cursorRow - scrollOffset + 2;
+        var sc2 = cursorCol + 1;
+        if (sr > vRows + 1) sr = vRows + 1;
+        if (sc2 > cols) sc2 = cols;
+        out += '\x1b[' + sr + ';' + sc2 + 'H';
+
+        term.write(out);
+      }
+
+      function input(data) {
+        var i = 0;
+        while (i < data.length) {
+          var ch = data[i], code = data.charCodeAt(i);
+
+          if (ch === '\x1b' && i + 1 < data.length && data[i+1] === '[') {
+            var j = i + 2;
+            while (j < data.length && data.charCodeAt(j) >= 0x30 && data.charCodeAt(j) <= 0x3f) j++;
+            if (j < data.length) j++;
+            var seq = data.substring(i, j);
+            i = j;
+            if (seq === '\x1b[A') { cursorRow = Math.max(0, cursorRow-1); cursorCol = Math.min(cursorCol, lines[cursorRow].length); }
+            else if (seq === '\x1b[B') { cursorRow = Math.min(lines.length-1, cursorRow+1); cursorCol = Math.min(cursorCol, lines[cursorRow].length); }
+            else if (seq === '\x1b[C') { cursorCol = Math.min(lines[cursorRow].length, cursorCol+1); }
+            else if (seq === '\x1b[D') { cursorCol = Math.max(0, cursorCol-1); }
+            else if (seq === '\x1b[5~') { cursorRow = Math.max(0, cursorRow-vRows); cursorCol = 0; }
+            else if (seq === '\x1b[6~') { cursorRow = Math.min(lines.length-1, cursorRow+vRows); cursorCol = 0; }
+            else if (seq === '\x1b[H' || seq === '\x1b[1~') { cursorCol = 0; }
+            else if (seq === '\x1b[F' || seq === '\x1b[4~') { cursorCol = lines[cursorRow].length; }
+            else if (seq === '\x1b[3~') {
+              if (cursorCol < lines[cursorRow].length) {
+                lines[cursorRow] = lines[cursorRow].substring(0, cursorCol) + lines[cursorRow].substring(cursorCol+1);
+                modified = true;
+              } else if (cursorRow < lines.length-1) {
+                lines[cursorRow] += lines[cursorRow+1];
+                lines.splice(cursorRow+1, 1); modified = true;
+              }
+            }
+            continue;
+          }
+
+          if (ch === '\x1b') { i++; cleanup('\x1b[90m── Cancelled ──\x1b[0m\r\n'); return; }
+
+          if (ch === '\r' || ch === '\n') {
+            i++;
+            if (searchActive) {
+              searchActive = false;
+              var q = searchQuery.toLowerCase();
+              for (var si = cursorRow+1; si < lines.length; si++) {
+                if (lines[si].toLowerCase().indexOf(q) >= 0) { cursorRow = si; cursorCol = lines[si].toLowerCase().indexOf(q); break; }
+              }
+              searchQuery = '';
+            } else {
+              var rest = lines[cursorRow].substring(cursorCol);
+              lines[cursorRow] = lines[cursorRow].substring(0, cursorCol);
+              lines.splice(cursorRow+1, 0, rest);
+              cursorRow++; cursorCol = 0; modified = true;
+            }
+            continue;
+          }
+
+          if (ch === '\x7f' || ch === '\x08') {
+            i++;
+            if (searchActive) { searchQuery = searchQuery.slice(0,-1); }
+            else if (cursorCol > 0) {
+              lines[cursorRow] = lines[cursorRow].substring(0, cursorCol-1) + lines[cursorRow].substring(cursorCol);
+              cursorCol--; modified = true;
+            } else if (cursorRow > 0) {
+              cursorCol = lines[cursorRow-1].length;
+              lines[cursorRow-1] += lines[cursorRow];
+              lines.splice(cursorRow, 1); cursorRow--; modified = true;
+            }
+            continue;
+          }
+
+          if (ch === '\t') {
+            i++;
+            lines[cursorRow] = lines[cursorRow].substring(0,cursorCol) + '  ' + lines[cursorRow].substring(cursorCol);
+            cursorCol += 2; modified = true;
+            continue;
+          }
+
+          /* Ctrl+key */
+          if (code >= 1 && code <= 26) {
+            i++;
+            var k = String.fromCharCode(code + 64).toLowerCase();
+            if (k === 's' || k === 'o') { writeFile(path, lines.join('\n')); modified = false; }
+            else if (k === 'x') { writeFile(path, lines.join('\n')); cleanup('\x1b[32mSaved: ' + path + '\x1b[0m\r\n'); return; }
+            else if (k === 'f') { searchActive = true; searchQuery = ''; }
+            else if (k === 'k') {
+              if (lines.length > 1) {
+                clipboard = lines[cursorRow];
+                lines.splice(cursorRow, 1);
+                if (cursorRow >= lines.length) cursorRow = lines.length-1;
+                cursorCol = 0; modified = true;
+              }
+            }
+            else if (k === 'u') {
+              if (clipboard) { lines.splice(cursorRow, 0, clipboard); cursorCol = 0; modified = true; }
+            }
+            continue;
+          }
+
+          /* Regular char */
+          if (code >= 32) {
+            if (searchActive) { searchQuery += ch; }
+            else {
+              lines[cursorRow] = lines[cursorRow].substring(0,cursorCol) + ch + lines[cursorRow].substring(cursorCol);
+              cursorCol++; modified = true;
+            }
+          }
+          i++;
+        }
+        render();
+      }
+
+      function cleanup(msg) {
+        editorActive = false;
+        editorInputFn = null;
+        term.write('\x1b[2J\x1b[3J\x1b[H');
+        resolve(msg);
+      }
+
+      editorInputFn = input;
+      render();
+    });
+  }
+
+  function escapeHtml(s) { return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+
+  var cmdSet = new Set(Object.keys(commands));
+  cmdSet.add('dir'); cmdSet.add('cls'); cmdSet.add('z'); cmdSet.add('tsh'); cmdSet.add('plugin');
+
+  /* ── 终端输入 ── */
+  var inputBuf = '';
+  var cursorPos = 0;
+  var historyBuf = [];
+  var historyIdx = 0;
+  var reverseSearchActive = false, reverseSearchQuery = '', reverseSearchMatch = -1;
+
+  try { var saved = JSON.parse(localStorage.getItem('tsh_history') || '[]'); if (Array.isArray(saved)) historyBuf = saved; } catch(e) {}
+
+  function saveHistory() {
+    try { localStorage.setItem('tsh_history', JSON.stringify(historyBuf.slice(-500))); } catch(e) {}
+  }
+
+  function startReverseSearch() {
+    reverseSearchActive = true;
+    reverseSearchQuery = '';
+    reverseSearchMatch = -1;
+    historyIdx = historyBuf.length;
+    showReverseSearch();
+  }
+
+  function showReverseSearch() {
+    var idx = historyBuf.length - 1;
+    var found = false;
+    if (reverseSearchQuery) {
+      var q = reverseSearchQuery.toLowerCase();
+      var matches = [];
+      for (var i = historyBuf.length - 1; i >= 0; i--) {
+        if (historyBuf[i].toLowerCase().indexOf(q) >= 0) matches.push(i);
+      }
+      if (matches.length > 0) {
+        reverseSearchMatch = (reverseSearchMatch + 1) % matches.length;
+        if (reverseSearchMatch < 0) reverseSearchMatch = 0;
+        idx = matches[reverseSearchMatch];
+        found = true;
+      }
+    }
+    term.write('\x1b[2K\r');
+    if (found) {
+      term.write('\x1b[90m(bck-i-search)\x1b[0m \x1b[33m\'' + reverseSearchQuery + '\'\x1b[0m: ' + historyBuf[idx]);
+    } else {
+      term.write('\x1b[90m(failing bck-i-search)\x1b[0m \x1b[33m\'' + reverseSearchQuery + '\'\x1b[0m');
+    }
+  }
+
+  function acceptReverseSearch() {
+    var q = reverseSearchQuery.toLowerCase();
+    for (var i = historyBuf.length - 1; i >= 0; i--) {
+      if (historyBuf[i].toLowerCase().indexOf(q) >= 0) {
+        inputBuf = historyBuf[i];
+        cursorPos = inputBuf.length;
+        break;
+      }
+    }
+    reverseSearchActive = false;
+    reverseSearchQuery = '';
+    term.write('\x1b[2K\r');
+    writePrompt();
+    term.write(inputBuf);
+  }
+
+  function cancelReverseSearch() {
+    reverseSearchActive = false;
+    reverseSearchQuery = '';
+    inputBuf = '';
+    cursorPos = 0;
+    term.write('\x1b[2K\r');
+    writePrompt();
+  }
+
+  function errorMsg(type, msg) {
+    if (type === 'cmd') return '\x1b[31mtsh: ' + msg + ': command not found\x1b[0m\r\n';
+    if (type === 'perm') return '\x1b[31mtsh: ' + msg + ': Permission denied\x1b[0m\r\n';
+    if (type === 'path') return '\x1b[31mtsh: ' + msg + ': No such file or directory\x1b[0m\r\n';
+    if (type === 'error') return '\x1b[31mtsh: error: ' + msg + '\x1b[0m\r\n';
+    return '\x1b[31mtsh: ' + msg + '\x1b[0m\r\n';
+  }
+
+  /* ── Script command executor (captures output for TSH script interpreter) ── */
+  async function execScriptCmd(line) {
+    if (!line) return '';
+    var captured = '';
+    var origWrite = term.write.bind(term);
+    var origWriteln = term.writeln.bind(term);
+    term.write = function(s) { captured += s; };
+    term.writeln = function(s) { captured += (s || '') + '\r\n'; };
+    try {
+      await execCommand(line);
+    } finally {
+      term.write = origWrite;
+      term.writeln = origWriteln;
+    }
+    return captured;
+  }
+
+  async function execCommand(line) {
+    /* ── Relay mode: forward input to local terminal ── */
+    if (relayActive && relayWs && relayWs.readyState === WebSocket.OPEN) {
+      relayWs.send(line + '\r\n');
+      return;
+    }
+
+    line = expandAlias(line);
+    /* Split on | but respect quoted strings */
+    var segments = [];
+    var seg = '', inQuote = false, quoteChar = '';
+    for (var i = 0; i < line.length; i++) {
+      var ch = line[i];
+      if ((ch === '"' || ch === '\'') && !inQuote) { inQuote = true; quoteChar = ch; seg += ch; }
+      else if (ch === quoteChar && inQuote) { inQuote = false; quoteChar = ''; seg += ch; }
+      else if (ch === '|' && !inQuote) { segments.push(seg.trim()); seg = ''; }
+      else seg += ch;
+    }
+    if (seg.trim()) segments.push(seg.trim());
+
+    if (segments.length === 0) { writePrompt(); return; }
+
+    var stdin = '';
+    for (var pi = 0; pi < segments.length; pi++) {
+      var args = segments[pi].match(/(?:[^\s"]+|"[^"]*")+/g) || [];
+      var cleanArgs = args.map(function(a) { return a.replace(/^"|"$/g, ''); });
+      for (var j = 0; j < cleanArgs.length; j++) cleanArgs[j] = expandEnv(cleanArgs[j]);
+      var cmd = cleanArgs[0] || '';
+
+      if (cmd === 'clear' || cmd === 'cls') { term.clear(); writePrompt(); return; }
+      if (cmd === 'dir') { cleanArgs[0] = 'ls'; cmd = 'ls'; }
+
+      if (cmd && cmdSet.has(cmd) && commands[cmd]) {
+        try {
+          stdin = await commands[cmd](cleanArgs, stdin);
+          if (stdin === undefined) stdin = '';
+        } catch (e) {
+          term.write(errorMsg('error', e.message));
+          stdin = '';
+        }
+      } else if (cmd) {
+        /* Try plugin system */
+        if (pluginMap[cmd]) {
+          try {
+            stdin = await execPlugin(cmd, cleanArgs, stdin);
+            if (stdin === undefined) stdin = '';
+          } catch (e) {
+            term.write(errorMsg('error', e.message));
+            stdin = '';
+          }
+        } else {
+          term.writeln(errorMsg('cmd', cmd));
+          stdin = '';
+        }
+      }
+      if (pi === segments.length - 1 && stdin) term.write(stdin);
+    }
+    writePrompt();
+  }
+
+  term.onData(function(data) {
+    if (fmActive) { FM.input(data); return; }
+    if (editorActive) { if (editorInputFn) editorInputFn(data); return; }
+
+    /* ── Relay mode: forward all keyboard input to local terminal ── */
+    if (relayActive && relayWs && relayWs.readyState === WebSocket.OPEN) {
+      relayWs.send(data);
+      return;
+    }
+
+    for (var i = 0; i < data.length; i++) {
+      var ch = data[i], code = data.charCodeAt(i);
+      if (ch === '\r') {
+        term.write('\r\n');
+        var line = inputBuf.trim();
+        inputBuf = ''; cursorPos = 0;
+        if (line) {
+          historyBuf.push(line);
+          if (historyBuf.length > 500) historyBuf.shift();
+          historyIdx = historyBuf.length;
+          saveHistory();
+        }
+        execCommand(line);
+        return;
+      } else if (code === 3) {
+        /* Ctrl+C: SIGINT */
+        if (reverseSearchActive) { cancelReverseSearch(); return; }
+        term.write('^C\r\n');
+        inputBuf = ''; cursorPos = 0;
+        writePrompt();
+        return;
+      } else if (code === 18) {
+        /* Ctrl+R: reverse search */
+        if (!reverseSearchActive) { startReverseSearch(); return; }
+        if (reverseSearchQuery) { reverseSearchMatch--; if (reverseSearchMatch < 0) reverseSearchMatch = -1; showReverseSearch(); }
+        return;
+      } else if (reverseSearchActive) {
+        if (ch === '\r') { acceptReverseSearch(); return; }
+        if (ch === '\x1b') { cancelReverseSearch(); return; }
+        if (code === 8 || code === 127) {
+          if (reverseSearchQuery.length > 0) {
+            reverseSearchQuery = reverseSearchQuery.slice(0, -1);
+            reverseSearchMatch = -1;
+            showReverseSearch();
+          }
+          return;
+        }
+        if (code >= 32 && code < 127) {
+          reverseSearchQuery += ch;
+          reverseSearchMatch = -1;
+          showReverseSearch();
+          return;
+        }
+        return;
+      } else if (code === 4) {
+        /* Ctrl+D: EOF on empty line */
+        if (inputBuf.length === 0) return;
+      } else if (code === 8 || code === 127) {
+        /* Backspace: delete char BEFORE cursor (both code 8 and 127 are Backspace) */
+        if (cursorPos > 0) {
+          inputBuf = inputBuf.slice(0, cursorPos - 1) + inputBuf.slice(cursorPos);
+          cursorPos--;
+          refreshLine();
+        }
+      } else if (ch === '\x1b' && data[i + 1] === '[') {
+        var seq = data[i + 2]; i += 2;
+        if (seq === 'A') {
+          if (historyBuf.length > 0 && historyIdx > 0) { historyIdx--; inputBuf = historyBuf[historyIdx] || ''; cursorPos = inputBuf.length; refreshLine(); }
+        } else if (seq === 'B') {
+          if (historyIdx < historyBuf.length - 1) { historyIdx++; inputBuf = historyBuf[historyIdx] || ''; cursorPos = inputBuf.length; refreshLine(); }
+          else { historyIdx = historyBuf.length; inputBuf = ''; cursorPos = 0; refreshLine(); }
+        } else if (seq === 'C') {
+          if (cursorPos < inputBuf.length) { cursorPos++; term.write('\x1b[1C'); }
+        } else if (seq === 'D') {
+          if (cursorPos > 0) { cursorPos--; term.write('\x1b[1D'); }
+        } else if (seq === 'H') {
+          cursorPos = 0; term.write('\r');
+          var prompt = '\x1b[32mdev\x1b[0m\x1b[90m@\x1b[0m\x1b[34mtsh\x1b[0m\x1b[90m \x1b[0m\x1b[33m' + cwd + '\x1b[0m\x1b[35m \u25B8 \x1b[0m';
+          term.write('\x1b[2K\r' + prompt);
+        } else if (seq === 'F') {
+          cursorPos = inputBuf.length; term.write('\x1b[' + inputBuf.length + 'C');
+        } else if (seq === '3' && data[i + 1] === '~') {
+          i++;
+          if (cursorPos < inputBuf.length) {
+            inputBuf = inputBuf.slice(0, cursorPos) + inputBuf.slice(cursorPos + 1);
+            refreshLine();
+          }
+        }
+      } else if (ch === '\t') {
+        /* Tab completion */
+        function lcp(strs) {
+          if (strs.length === 0) return '';
+          var prefix = strs[0];
+          for (var i = 1; i < strs.length; i++) {
+            while (strs[i].indexOf(prefix) !== 0) prefix = prefix.slice(0, -1);
+          }
+          return prefix;
+        }
+        var trimmed = inputBuf.trim();
+        if (!trimmed) return;
+        var words = trimmed.split(/\s+/);
+        var firstWord = words[0].toLowerCase();
+        var endsWithSpace = inputBuf.slice(-1) === ' ';
+        var lastWord = endsWithSpace ? '' : (words[words.length - 1] || '');
+        var before = '';
+        if (words.length === 1) { before = endsWithSpace ? words[0] + ' ' : ''; }
+        else { before = words.slice(0, -1).join(' ') + ' '; }
+
+        function applyMatches(matches, prefix, beforeTxt, appendSpace) {
+          if (matches.length === 1) {
+            inputBuf = beforeTxt + matches[0] + (appendSpace ? ' ' : '');
+            cursorPos = inputBuf.length;
+            refreshLine();
+          } else if (matches.length > 1) {
+            var common = lcp(matches);
+            if (common.length > prefix.length) {
+              inputBuf = beforeTxt + common;
+              cursorPos = inputBuf.length;
+              refreshLine();
+            } else {
+              term.write('\r\n');
+              for (var m = 0; m < matches.length; m++) term.write('  ' + matches[m] + '\r\n');
+              writePrompt();
+              term.write(inputBuf);
+            }
+          }
+        }
+
+        /* cd / z: directory completion from current directory */
+        if (firstWord === 'cd' || firstWord === 'z') {
+          if (!dirHandle) return;
+          var prefix = lastWord;
+          (async function() {
+            var entries = await listDir(cwd);
+            if (!entries) return;
+            var dirs = entries.filter(function(e) { return e.kind === 'directory'; });
+            var matches = [];
+            for (var i = 0; i < dirs.length; i++) {
+              if (dirs[i].name.startsWith(prefix)) matches.push(dirs[i].name);
+            }
+            matches.sort();
+            applyMatches(matches, prefix, before, true);
+          })();
+          return;
+        }
+
+        /* Command completion (first word, no leading cd/z) */
+        if (words.length === 1 && !endsWithSpace) {
+          var prefix = firstWord;
+          var matches = [];
+          cmdSet.forEach(function(c) { if (c.startsWith(prefix)) matches.push(c); });
+          matches.sort();
+          applyMatches(matches, prefix, before, true);
+          return;
+        }
+
+        /* File/directory completion */
+        if (!dirHandle) return;
+        var prefix = lastWord;
+        (async function() {
+          var entries = await listDir(cwd);
+          if (!entries) return;
+          var matches = [];
+          for (var i = 0; i < entries.length; i++) {
+            if (entries[i].name.startsWith(prefix)) matches.push(entries[i].name);
+          }
+          matches.sort();
+          if (matches.length === 1) {
+            var name = matches[0];
+            var isDir = false;
+            for (var i = 0; i < entries.length; i++) {
+              if (entries[i].name === name && entries[i].kind === 'directory') { isDir = true; break; }
+            }
+            inputBuf = before + name + (isDir ? '/' : ' ');
+            cursorPos = inputBuf.length;
+            refreshLine();
+          } else if (matches.length > 1) {
+            var common = lcp(matches);
+            if (common.length > prefix.length) {
+              inputBuf = before + common;
+              cursorPos = inputBuf.length;
+              refreshLine();
+            } else {
+              term.write('\r\n');
+              for (var m = 0; m < matches.length; m++) term.write('  ' + matches[m] + '\r\n');
+              writePrompt();
+              term.write(inputBuf);
+            }
+          }
+        })();
+      } else if (code >= 32 && code < 127) {
+        inputBuf = inputBuf.slice(0, cursorPos) + ch + inputBuf.slice(cursorPos);
+        cursorPos++;
+        refreshLine();
+      }
+    }
+  });
+
+  fitAddon.fit();
+})();
+</script>
+</body>
+</html>
