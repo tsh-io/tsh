@@ -265,9 +265,9 @@ Full documentation is available at [docs.tsh.qzz.io](https://docs.tsh.qzz.io/), 
 
 ## License
 
-[GNU Affero General Public License v3.0](LICENSE)
+MIT
 
 ## Links
 
 - **Live Demo:** [https://look.tsh.qzz.io/](https://look.tsh.qzz.io/)
-- **GitHub:** [https://github.com/tsh-dev/tsh](https://github.com/tsh-dev/tsh)
+- **GitHub:** [https://github.com/tsh-io/tsh](https://github.com/tsh-io/tsh)
