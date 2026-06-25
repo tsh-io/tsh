@@ -53,7 +53,7 @@ Install plugins from any URL with a single command. Plugins are pure JavaScript 
 ### Run Locally
 
 ```bash
-git clone https://github.com/tsh-dev/tsh.git
+git clone https://github.com/tsh-io/tsh.git
 cd tsh/TSH-open-web
 node server.js
 ```
@@ -265,7 +265,7 @@ Full documentation is available at [docs.tsh.qzz.io](https://docs.tsh.qzz.io/), 
 
 ## License
 
-MIT
+[GNU Affero General Public License v3.0](LICENSE)
 
 ## Links
 
